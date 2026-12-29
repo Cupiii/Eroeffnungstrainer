@@ -1,0 +1,57 @@
+// Lernstand: Karten mit Wiederholungsabstand. Liegt sofort im Browser und, wenn möglich, im privaten Bereich der Seite (alle Geräte).
+// Zeit im Trainer: echte Zeit plus künstlich übersprungene Tage (ST.p.vor). Läuft nur vorwärts, damit der Abgleich zwischen Geräten stimmt.
+const jetzt=()=>Date.now()+(ST.p.vor||0)*864e5;
+const tag=(d=new Date(jetzt()))=>Math.floor((d-d.getTimezoneOffset()*6e4)/864e5);
+const hash=s=>{let a=2166136261,b=5381;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c}return(a>>>0).toString(36)+(b>>>0).toString(36)};
+const ST={
+ k:{},                                    // Karte -> [fällig (Tag), Abstand, Leichtigkeit, Erfolge, Fehler, Zeitstempel]
+ p:{a:{'damengambit:w':1},elo:1,neu:1,kraft:1,t:0},// Einstellungen; a: Eröffnung:Farbe -> 1 (alle Systeme) oder Liste
+ g:{},                                    // gelernte Systeme: id:Farbe -> Zeitstempel
+ l:{}};                                   // Tagebuch: Tag -> Gerät -> [richtig, falsch]
+const SP={db:null,dirty:new Set(),
+ dev:(()=>{try{let d=localStorage.getItem('et-geraet');if(!d){d='g'+Math.random().toString(36).slice(2,8);localStorage.setItem('et-geraet',d)}return d}catch(e){return'g'+Math.random().toString(36).slice(2,8)}})(),
+ eimer:id=>'karten-'+parseInt(id.slice(-1),36)%16,
+ lokal(){try{const s=JSON.parse(localStorage.getItem('et-stand')||'null');if(s){Object.assign(ST.k,s.k);if(s.p)Object.assign(ST.p,s.p);Object.assign(ST.g,s.g);Object.assign(ST.l,s.l)}}catch(e){}},
+ sichern(d){try{localStorage.setItem('et-stand',JSON.stringify(ST))}catch(e){SP.voll=true}if(d)SP.dirty.add(d);clearTimeout(SP.t);SP.t=setTimeout(SP.flush,1500)},
+ // Löschen: Der Zeitpunkt steht im Profil. Alles, was älter ist, verwirft jedes Gerät, sobald es davon erfährt.
+ leeren(r){for(const c in ST.k)if(ST.k[c][5]<r)delete ST.k[c];for(const c in ST.g)if(ST.g[c]<r)delete ST.g[c];ST.l={}},
+ loeschen(){const r=jetzt();setz({r});SP.leeren(r+1);for(let i=0;i<16;i++)SP.dirty.add('karten-'+i);SP.dirty.add('gelernt');SP.sichern('tagebuch');SP.flush()},
+ // Übertragen: der ganze Stand als Text, zum Beispiel für ein anderes Gerät oder eine andere Adresse
+ code:()=>'ET1'+JSON.stringify(ST),
+ lies(t){let s;try{t=t.trim();if(!t.startsWith('ET1'))return false;s=JSON.parse(t.slice(3))}catch(e){return false}
+  const z=Number.isFinite,obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{},ab=(ST.p.r||0)+1,k={},g={},l={},a={};
+  for(const[i,c]of Object.entries(obj(s.k)))if(/^[ap][a-z0-9]+$/.test(i)&&Array.isArray(c)&&c.length===6&&c.every(z))k[i]=[...c.slice(0,5),Math.max(c[5],ab)];
+  for(const[i,t]of Object.entries(obj(s.g)))if(/^[a-z0-9-]+\/[a-z0-9-]+:[wb]$/.test(i)&&z(t))g[i]=Math.max(t,ab);
+  for(const[d,v]of Object.entries(obj(s.l)))if(/^\d+$/.test(d))for(const[m,n]of Object.entries(obj(v)))if(/^[a-z0-9]+$/.test(m)&&Array.isArray(n)&&n.length===2&&n.every(z))(l[d]=l[d]||{})[m]=n;
+  const q=obj(s.p);for(const[i,v]of Object.entries(obj(q.a)))if(/^[a-z0-9-]+:[wb]$/.test(i)&&(v===1||Array.isArray(v)&&v.length&&v.every(x=>/^[a-z0-9-]+\/[a-z0-9-]+$/.test(x))))a[i]=v;
+  const p={...ST.p,a:Object.keys(a).length?a:ST.p.a};for(const n of['elo','neu','kraft','auf','ani'])if(z(q[n]))p[n]=q[n];p.elo=Math.min(2,Math.max(0,p.elo|0));p.kraft=Math.min(2,Math.max(0,p.kraft|0));p.vor=Math.max(ST.p.vor||0,z(q.vor)?q.vor:0);
+  ST.p=p;SP.nimm('karten-0',{k});SP.nimm('gelernt',{g});SP.nimm('tagebuch',{l,r:ST.p.r||0});for(let i=0;i<16;i++)SP.dirty.add('karten-'+i);SP.dirty.add('gelernt');SP.dirty.add('tagebuch');setz({});return Object.keys(k).length},
+ nimm(id,d){let neu=false;if(!d)return neu;
+  if(id.startsWith('karten-'))for(const c in d.k||{}){const a=ST.k[c],b=d.k[c];if(b[5]<(ST.p.r||0)){SP.dirty.add(id);continue}if(!a||b[5]>a[5]){ST.k[c]=[...b];neu=true}else if(a[5]>b[5])SP.dirty.add(id)}
+  if(id==='profil'&&d.p){const v0=ST.p.vor||0,v1=d.p.vor||0,vm=Math.max(v0,v1),alt=ST.p.r||0,r=Math.max(alt,d.p.r||0);if(d.p.t>ST.p.t){ST.p=JSON.parse(JSON.stringify(d.p));neu=true}if(vm){ST.p.vor=vm;if(vm>v0)neu=true;if(v1<vm)SP.dirty.add('profil')}if(r){ST.p.r=r;if((d.p.r||0)<r)SP.dirty.add('profil');if(r>alt){SP.leeren(r);neu=true}}}
+  if(id==='gelernt')for(const c in d.g||{})if(d.g[c]<(ST.p.r||0))SP.dirty.add(id);else if(!ST.g[c]||ST.g[c]<d.g[c]){ST.g[c]=d.g[c];neu=true}
+  if(id==='tagebuch'&&(d.r||0)<(ST.p.r||0))SP.dirty.add(id);else if(id==='tagebuch')for(const t in d.l||{})for(const g in d.l[t]){const a=(ST.l[t]=ST.l[t]||{})[g];if(!a||a[0]+a[1]<d.l[t][g][0]+d.l[t][g][1]){ST.l[t][g]=[...d.l[t][g]];neu=true}}
+  return neu},
+ inhalt(id){if(id==='profil')return{p:ST.p};if(id==='gelernt')return{g:ST.g};if(id==='tagebuch')return{l:ST.l,r:ST.p.r||0};const k={};for(const c in ST.k)if(SP.eimer(c)===id)k[c]=ST.k[c];return{k}},
+ async flush(){if(!SP.db||SP.laeuft)return;SP.laeuft=true;try{while(SP.dirty.size){const id=[...SP.dirty][0];SP.dirty.delete(id);try{await SP.db.doc(SP.weg+'/'+id).set(JSON.parse(JSON.stringify(SP.inhalt(id))))}catch(e){SP.dirty.add(id);throw e}}SP.sag('Fortschritt gespeichert, auf allen deinen Geräten')}catch(e){SP.sag('Speichern im Konto klappt gerade nicht. Der Stand liegt auf diesem Gerät.');clearTimeout(SP.t);SP.t=setTimeout(SP.flush,30000)}SP.laeuft=false},
+ sag(t){$('#sync').textContent=t},
+ async start(neu){SP.lokal();SP.sag(SP.voll?'Fortschritt kann hier nicht gespeichert werden':'Fortschritt liegt auf diesem Gerät');
+  try{const[u,db]=await Promise.all([window.claude?.use?.('user'),window.claude?.use?.('db')]);const id=u&&db&&await u.id();if(!id)return;SP.weg='data/users/'+id;
+   db.collection(SP.weg).onSnapshot(s=>{let n=false;const da=new Set();[...s.docs].sort((a,b)=>(b.id==='profil')-(a.id==='profil')).forEach(d=>{da.add(d.id);n=SP.nimm(d.id,d.data())||n});if(s.metadata?.fromCache)return;
+    if(!SP.db){SP.db=db;for(const c in ST.k)if(!da.has(SP.eimer(c)))SP.dirty.add(SP.eimer(c));if(ST.p.t&&!da.has('profil'))SP.dirty.add('profil');if(Object.keys(ST.g).length&&!da.has('gelernt'))SP.dirty.add('gelernt');if(Object.keys(ST.l).length&&!da.has('tagebuch'))SP.dirty.add('tagebuch');SP.sag('Fortschritt gespeichert, auf allen deinen Geräten')}
+    if(n){try{localStorage.setItem('et-stand',JSON.stringify(ST))}catch(e){}neu()}if(SP.dirty.size)SP.flush()},()=>SP.sag('Fortschritt liegt auf diesem Gerät'))}catch(e){}}};
+addEventListener('visibilitychange',()=>{if(document.hidden)SP.flush()});
+
+// Bewertung: 0 falsch, 1 mit Hilfe, 2 gewusst
+function note(id,n){const h=tag(),t=jetzt();let c=ST.k[id];const l=(ST.l[h]=ST.l[h]||{}),z=(l[SP.dev]=l[SP.dev]||[0,0]);z[n?0:1]++;SP.dirty.add('tagebuch');
+ if(!c)c=n?[h+1,1,2.3,1,0,t]:[h,0,2.2,0,1,t];
+ else{c=[...c];const heute=tag(new Date(c[5]))===h;
+  if(!n){c[1]=0;c[0]=h;if(!heute||c[3])c[4]++;c[2]=Math.max(1.3,c[2]-.2);c[3]=0}
+  else if(c[0]<=h){ // fällig
+   if(c[1]===0){c[1]=1;c[3]=Math.max(1,c[3])}
+   else{c[3]++;c[1]=n===1?Math.max(1,Math.round(c[1]*1.2)):c[1]<2?3:Math.min(240,Math.round(c[1]*c[2]*(.95+Math.random()*.1)));if(n===1)c[2]=Math.max(1.3,c[2]-.1);else c[2]=Math.min(2.8,c[2]+.03)}
+   c[0]=h+c[1]}
+  c[5]=t}
+ ST.k[id]=c;SP.sichern(SP.eimer(id))}
+const faellig=id=>{const c=ST.k[id];return!!c&&c[0]<=tag()};
+function setz(o){Object.assign(ST.p,o,{t:Date.now()});SP.sichern('profil')}
