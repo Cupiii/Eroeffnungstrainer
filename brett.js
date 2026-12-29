@@ -25,8 +25,8 @@ const B={c:new Chess(),dreh:false,frei:null,sel:null,el:new Map(),
   for(const q in B.fe){const p=B.c.get(q);B.fe[q].setAttribute('aria-label',q+(p?`, ${p.color==='w'?'weiß':'schwarz'} ${NAME[p.type]}`:''))}},
  mark(k,qs=[]){for(const q in B.fe)B.fe[q].classList.toggle(k,qs.includes(q))},
  wahl(q){B.sel=q;for(const f in B.fe)B.fe[f].classList.remove('sel','ziel','voll');if(!q)return;B.fe[q].classList.add('sel');for(const m of B.c.moves({square:q,verbose:true})){B.fe[m.to].classList.add('ziel');if(m.captured)B.fe[m.to].classList.add('voll')}},
- // Pfeile: [uci, Farbe]
- pfeil(a=[]){const F={w:'#ffd23f',b:'#ff7a59',g:'#1fb585',r:'#e0304e'};$('#pfeile').innerHTML=a.map(([u,f],i)=>{const[a1,b1]=B.xy(u.slice(0,2)),[a2,b2]=B.xy(u.slice(2,4));let x=a1*10+5,y=b1*10+5,X=a2*10+5,Y=b2*10+5;const l=Math.hypot(X-x,Y-y)||1,dx=(X-x)/l,dy=(Y-y)/l;x+=dx*2.6;y+=dy*2.6;const hx=X-dx*3.4,hy=Y-dy*3.4,c=F[f]||f;return`<g stroke="#1b1429" stroke-width=".35" fill="${c}" opacity=".92"><path d="M${x-dy*.9} ${y+dx*.9}L${hx-dy*.9} ${hy+dx*.9}L${hx-dy*2.2} ${hy+dx*2.2}L${X-dx*.4} ${Y-dy*.4}L${hx+dy*2.2} ${hy-dx*2.2}L${hx+dy*.9} ${hy-dx*.9}L${x+dy*.9} ${y-dx*.9}Z"/></g>`}).join('')},
+ // Pfeile: [uci, Farbe, Versatz zur Seite, Dicke]
+ pfeil(a=[]){const F={w:'#ffd23f',b:'#ff7a59',g:'#1fb585',r:'#e0304e',m0:'#ffd23f',m1:'#3f9dff',m2:'#ff6fb5'};$('#pfeile').innerHTML=a.map(([u,f,v=0,k=1],i)=>{const[a1,b1]=B.xy(u.slice(0,2)),[a2,b2]=B.xy(u.slice(2,4));let x=a1*10+5,y=b1*10+5,X=a2*10+5,Y=b2*10+5;const l=Math.hypot(X-x,Y-y)||1,dx=(X-x)/l,dy=(Y-y)/l;x+=dx*2.6-dy*v;y+=dy*2.6+dx*v;X-=dy*v;Y+=dx*v;const hx=X-dx*3.4,hy=Y-dy*3.4,c=F[f]||f;return`<g stroke="#1b1429" stroke-width=".35" fill="${c}" opacity=".92"><path d="M${x-dy*.9*k} ${y+dx*.9*k}L${hx-dy*.9*k} ${hy+dx*.9*k}L${hx-dy*2.2*k} ${hy+dx*2.2*k}L${X-dx*.4} ${Y-dy*.4}L${hx+dy*2.2*k} ${hy-dx*2.2*k}L${hx+dy*.9*k} ${hy-dx*.9*k}L${x+dy*.9*k} ${y-dx*.9*k}Z"/></g>`}).join('')},
  // Wartet auf einen legalen Zug und gibt ihn als UCI zurück. Der Zug wird noch nicht ausgeführt.
  zug(){return new Promise(r=>B.frei=r)},
  versuch(a,b){const m=B.c.moves({square:a,verbose:true}).find(m=>m.to===b);if(!m||!B.frei)return false;const f=B.frei;B.frei=null;B.wahl(null);f(a+b+(m.promotion?'q':''));return true},
@@ -59,3 +59,16 @@ const SF={w:null,tot:false,kette:Promise.resolve(),merk:new Map(),hg:null,
    SF.w.postMessage('setoption name Skill Level value '+(o.kraft??20));SF.w.postMessage('position fen '+fen);SF.w.postMessage('go depth '+(o.tiefe||12))})};return SF.kette=SF.kette.then(lauf,lauf)},
  // Rechnet Stellungen im Hintergrund vor. Jede echte Anfrage bricht das ab.
  vor(fens){if(SF.hg)SF.hg.lebt=false;const h=SF.hg={lebt:true};SF.stopp();fens.forEach(f=>{if(!(SF.merk.get(f)?.d>=16))SF.frag(f,{tiefe:18,zeit:3000,hinten:true,gilt:()=>h.lebt})})}};
+
+// Menschliche Züge: Maia-3 im Worker, wird erst bei Bedarf geladen
+const MAIA={w:null,p:0,tot:false,bereit:false,merk:new Map(),wartet:new Map(),nr:0,horch:null,
+ start(){if(MAIA.w||MAIA.tot)return;const aus=()=>{MAIA.tot=true;MAIA.w?.terminate();MAIA.w=null;MAIA.wartet.forEach(f=>f(null));MAIA.wartet.clear();MAIA.horch?.()};
+  try{MAIA.w=new Worker('maia-arbeiter.js',{type:'module'})}catch(e){return aus()}
+  MAIA.w.onerror=aus;MAIA.w.onmessage=({data:d})=>{if(d.fehler&&d.id==null)return aus();if(d.p!=null){MAIA.p=d.p;MAIA.horch?.()}if(d.bereit){MAIA.bereit=true;MAIA.horch?.()}if(d.id!=null){MAIA.wartet.get(d.id)?.(d.r);MAIA.wartet.delete(d.id)}}},
+ // Ergebnis: für 1000, 1500, 2000 je [uci, Prozent] des wahrscheinlichsten Zugs
+ async frag(fen){if(MAIA.merk.has(fen))return MAIA.merk.get(fen);MAIA.start();if(MAIA.tot)return null;
+  const c=new Chess(fen),s=c.turn(),um=u=>s==='w'?u:u.replace(/\d/g,x=>9-x),z=c.moves({verbose:true}).map(uci);if(!z.length)return null;
+  // Das Netz sieht jede Stellung aus Sicht der Seite am Zug: bei Schwarz wird das Brett gespiegelt
+  const figuren=[];for(const q of c.SQUARES){const p=c.get(q);if(p){const r=s==='w'?q[1]-1:8-q[1];figuren.push(((q.charCodeAt(0)-97)+r*8)*12+'pnbrqk'.indexOf(p.type)+(p.color===s?0:6))}}
+  const id=++MAIA.nr,r=await new Promise(f=>{MAIA.wartet.set(id,f);MAIA.w.postMessage({id,figuren,z:z.map(um)})});if(!r)return null;
+  const e=r.map(w=>{const i=w.indexOf(Math.max(...w));return[z[i],w[i]]});MAIA.merk.set(fen,e);return e}};

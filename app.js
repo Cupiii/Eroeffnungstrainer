@@ -113,12 +113,19 @@ const wegKnoepfe=()=>`<button class="k" data-w="weg">${ani()?'Nochmal zeigen':'W
 
 // ---------- Analysebrett nach einer Aufgabe ----------
 // weg: Stellungen ab der Aufgabe [{fen,last,san}]. Man darf für beide Seiten ziehen und vor- und zurückgehen.
-const ANA=`<div id="ana" aria-live="off"><div class="r"><button class="k" data-an="0" title="Zur Ausgangsstellung der Aufgabe">Aufgabe</button><button class="k" data-an="-" aria-label="Einen Zug zurück">‹</button><button class="k" data-an="+" aria-label="Einen Zug vor">›</button><button class="k" data-an="p" aria-pressed="false">Bester Zug</button><button class="k" data-an="w">Weg</button></div><div class="wert"><strong id="anw">…</strong><div class="waage" role="img" aria-label="Bewertung"><i id="anb"></i></div></div><p class="s" id="anl">Stockfish rechnet …</p></div>`;
+const ANA=`<div id="ana" aria-live="off"><div class="r"><button class="k" data-an="0" title="Zur Ausgangsstellung der Aufgabe">Aufgabe</button><button class="k" data-an="-" aria-label="Einen Zug zurück">‹</button><button class="k" data-an="+" aria-label="Einen Zug vor">›</button><button class="k" data-an="p" aria-pressed="false">Bester Zug</button><button class="k" data-an="w">Weg</button></div><div id="leg" hidden></div><div class="wert"><strong id="anw">…</strong><div class="waage" role="img" aria-label="Bewertung"><i id="anb"></i></div></div><p class="s" id="anl">Stockfish rechnet …</p></div>`;
 const wertText=v=>Math.abs(v)<5?'0,0':Math.abs(v)>=2900?`${v>0?'+':'−'}M${3000-Math.abs(v)}`:`${v>0?'+':v<0?'−':''}${(Math.abs(v)/100).toFixed(1).replace('.',',')}`;
 function probiere(l,weg,x){weg=[...weg];let kino=null,i=weg.length-1,lebt=true,mal=0,pfeilAn=false,best=null;const an=()=>lebt&&l===lauf;
  const notiz=()=>{$('#zug').innerHTML=`<button data-i="0" class="${i?'':'an'}">Aufgabe</button>`+weg.slice(1).map((w,j)=>`<button data-i="${j+1}" class="${j+1===i?'an':''}">${nr(weg[j].fen,w.san,j===0)}</button>`).join('')};
  const knoepfe=()=>{const A=$('#ana');if(!A)return;A.querySelector('[data-an="0"]').disabled=A.querySelector('[data-an="-"]').disabled=!i;A.querySelector('[data-an="+"]').disabled=i===weg.length-1;const p=A.querySelector('[data-an="p"]');p.classList.toggle('an',pfeilAn);p.setAttribute('aria-pressed',pfeilAn)};
- const pfeil=()=>B.pfeil(pfeilAn&&best?[[best,'g']]:[]);
+ let mensch=null;
+ // Pfeile: Stockfish und die wahrscheinlichsten Züge bei Elo 1000, 1500, 2000. Gleiche Züge liegen nebeneinander.
+ const pfeil=()=>{const L=$('#leg');if(!L)return;L.hidden=!pfeilAn;if(!pfeilAn||kino)return B.pfeil();
+  const fen=weg[i].fen,san=u=>deSan(zieh(new Chess(fen),u)?.san||''),A=[...(best?[[best,'g']]:[]),...(mensch||[]).map(([u],j)=>[u,'m'+j])];
+  B.pfeil(A.map(([u,f],j)=>{const g=A.filter(a=>a[0]===u),n=g.length,k=[.9,.62,.52,.44][n-1];return[u,f,(g.findIndex(a=>a[1]===f)-(n-1)/2)*4.7*k,k]}));
+  const zu=new Chess(fen).game_over(),leer=zu?'–':MAIA.tot?'geht hier nicht':MAIA.bereit?'…':`lädt ${MAIA.p}\u00a0%`;
+  L.innerHTML=[['g','Stockfish',best?`<b>${san(best)}</b>`:'<b>…</b>','bester Zug'],...[1000,1500,2000].map((e,j)=>['m'+j,'Elo '+e,mensch?`<b>${san(mensch[j][0])}</b>`:'<b>–</b>',mensch?`${Math.round(mensch[j][1])}\u00a0%`:leer])].map(([f,n,z,p])=>`<div class="${f}"><span>${n}</span>${z}<span>${p}</span></div>`).join('')};
+ const menschen=()=>{mensch=null;if(!pfeilAn)return;const fen=weg[i].fen;MAIA.horch=()=>{if(an()&&!mensch)pfeil()};mensch=MAIA.merk.get(fen)||null;pfeil();if(!mensch)MAIA.frag(fen).then(r=>{if(an()&&pfeilAn&&weg[i].fen===fen&&r){mensch=r;pfeil()}})};
  function rechne(){const m=++mal,{fen}=weg[i],c=new Chess(fen),s=c.turn()==='w'?1:-1;best=null;SF.stopp();
   const balken=v=>{$('#anw').textContent=wertText(v);$('#anb').style.width=Math.max(3,Math.min(97,100/(1+Math.exp(-v/250))))+'%'};
   if(c.game_over()){$('#anl').textContent=c.in_checkmate()?`Matt. ${FA[anders(c.turn())]} hat gewonnen.`:'Remis.';if(c.in_checkmate()){$('#anw').textContent='Matt';$('#anb').style.width=s<0?'100%':'0%'}else balken(0);return}
@@ -129,12 +136,12 @@ function probiere(l,weg,x){weg=[...weg];let kino=null,i=weg.length-1,lebt=true,m
   const v=i&&SF.merk.get(weg[i-1].fen);if(v&&v.z===weg[i].last&&v.pv.length>1&&!(SF.merk.get(fen)?.d>=v.d-1))SF.merk.set(fen,{z:v.pv[1],v:-v.v,pv:v.pv.slice(1),d:v.d-1});
   const schon=SF.merk.get(fen);if(schon)zeige(schon);if(schon?.d>=25)return;
   SF.frag(fen,{tiefe:25,zeit:120000,gilt,live:zeige}).then(r=>{if(!gilt())return;if(r)zeige(r);else if(SF.tot){$('#anw').textContent='–';$('#anl').textContent='Stockfish lässt sich auf diesem Gerät nicht starten. Ziehen kannst du trotzdem.'}})}
- function geh(j){if(kino){const k=kino;kino=null;k.stopp()}i=Math.max(0,Math.min(weg.length-1,j));B.zeig(weg[i].fen,weg[i].last);notiz();knoepfe();rechne()}
+ function geh(j){if(kino){const k=kino;kino=null;k.stopp()}i=Math.max(0,Math.min(weg.length-1,j));B.zeig(weg[i].fen,weg[i].last);notiz();knoepfe();rechne();menschen();if(!pfeilAn)pfeil()}
  async function ziehen(){while(an()){const u=await gilt(l,B.zug());if(!an())return;const c=new Chess(weg[i].fen),m=zieh(c,u);if(!m)continue;
    // Gleicher Zug wie in der Folge: einfach weitergehen, sonst neuer Weg ab hier
    if(weg[i+1]?.fen!==c.fen())weg=[...weg.slice(0,i+1),{fen:c.fen(),last:u,san:m.san}];geh(i+1)}}
  return{los(){notiz();knoepfe();rechne();taste=d=>an()&&geh(i+d);$('#zug').onclick=e=>{const b=e.target.closest('[data-i]');if(b&&an())geh(+b.dataset.i)};
-   $('#ana').onclick=e=>{const w=e.target.closest('[data-an]')?.dataset.an;if(!w||!an())return;if(w==='w'){if(kino)return geh(i);const f=B.frei,k=kino=film(l,x,ani()||400);B.frei=null;k.p.then(()=>{if(!an())return;B.frei=f;if(kino===k){kino=null;geh(i)}});return}if(w==='p'){pfeilAn=!pfeilAn;knoepfe();pfeil()}else geh(w==='0'?0:w==='-'?i-1:i+1)};ziehen()},
+   $('#ana').onclick=e=>{const w=e.target.closest('[data-an]')?.dataset.an;if(!w||!an())return;if(w==='w'){if(kino)return geh(i);const f=B.frei,k=kino=film(l,x,ani()||400);B.frei=null;k.p.then(()=>{if(!an())return;B.frei=f;if(kino===k){kino=null;geh(i)}});return}if(w==='p'){pfeilAn=!pfeilAn;knoepfe();pfeil();menschen()}else geh(w==='0'?0:w==='-'?i-1:i+1)};ziehen()},
   ende(){lebt=false;kino?.stopp();mal++;B.frei=null;taste=null;$('#zug').onclick=null;SF.hg=null;SF.stopp()}}}
 
 // ---------- Aufgaben ----------
