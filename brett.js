@@ -61,14 +61,21 @@ const SF={w:null,tot:false,kette:Promise.resolve(),merk:new Map(),hg:null,
  vor(fens){if(SF.hg)SF.hg.lebt=false;const h=SF.hg={lebt:true};SF.stopp();fens.forEach(f=>{if(!(SF.merk.get(f)?.d>=16))SF.frag(f,{tiefe:18,zeit:3000,hinten:true,gilt:()=>h.lebt})})}};
 
 // Menschliche Züge: Maia-3 im Worker, wird erst bei Bedarf geladen
-const MAIA={w:null,p:0,tot:false,bereit:false,merk:new Map(),wartet:new Map(),nr:0,horch:null,
- start(){if(MAIA.w||MAIA.tot)return;const aus=()=>{MAIA.tot=true;MAIA.w?.terminate();MAIA.w=null;MAIA.wartet.forEach(f=>f(null));MAIA.wartet.clear();MAIA.horch?.()};
-  try{MAIA.w=new Worker('maia-arbeiter.js',{type:'module'})}catch(e){return aus()}
-  MAIA.w.onerror=aus;MAIA.w.onmessage=({data:d})=>{if(d.fehler&&d.id==null)return aus();if(d.p!=null){MAIA.p=d.p;MAIA.horch?.()}if(d.bereit){MAIA.bereit=true;MAIA.horch?.()}if(d.id!=null){MAIA.wartet.get(d.id)?.(d.r);MAIA.wartet.delete(d.id)}}},
- // Ergebnis: für 1000, 1500, 2000 je [uci, Prozent] des wahrscheinlichsten Zugs
- async frag(fen){if(MAIA.merk.has(fen))return MAIA.merk.get(fen);MAIA.start();if(MAIA.tot)return null;
+const MAIA={w:null,p:0,tot:false,bereit:false,grund:'',merk:new Map(),wartet:new Map(),nr:0,horch:null,
+ start(){if(MAIA.w||MAIA.tot)return;const aus=g=>{MAIA.tot=true;MAIA.bereit=false;MAIA.grund=String(g?.message||g||'Das Rechenmodul ist abgebrochen.');MAIA.w?.terminate();MAIA.w=null;MAIA.wartet.forEach(f=>f(null));MAIA.wartet.clear();MAIA.horch?.()};
+  try{MAIA.w=new Worker('maia-arbeiter.js?v=2',{type:'module'})}catch(e){return aus(e)}
+  MAIA.w.onerror=aus;MAIA.w.onmessage=({data:d})=>{if(d.fehler)return aus(d.fehler);if(d.p!=null){MAIA.p=d.p;MAIA.horch?.()}if(d.bereit){MAIA.bereit=true;MAIA.horch?.()}if(d.id!=null){MAIA.wartet.get(d.id)?.(d.r);MAIA.wartet.delete(d.id)}}},
+ nochmal(){MAIA.tot=false;MAIA.p=0;MAIA.start()},
+ // Alle legalen Züge und je Stufe ihre Wahrscheinlichkeiten in Prozent
+ async rechne(fen,stufen={}){MAIA.start();if(MAIA.tot)return null;
   const c=new Chess(fen),s=c.turn(),um=u=>s==='w'?u:u.replace(/\d/g,x=>9-x),z=c.moves({verbose:true}).map(uci);if(!z.length)return null;
   // Das Netz sieht jede Stellung aus Sicht der Seite am Zug: bei Schwarz wird das Brett gespiegelt
   const figuren=[];for(const q of c.SQUARES){const p=c.get(q);if(p){const r=s==='w'?q[1]-1:8-q[1];figuren.push(((q.charCodeAt(0)-97)+r*8)*12+'pnbrqk'.indexOf(p.type)+(p.color===s?0:6))}}
-  const id=++MAIA.nr,r=await new Promise(f=>{MAIA.wartet.set(id,f);MAIA.w.postMessage({id,figuren,z:z.map(um)})});if(!r)return null;
-  const e=r.map(w=>{const i=w.indexOf(Math.max(...w));return[z[i],w[i]]});MAIA.merk.set(fen,e);return e}};
+  const id=++MAIA.nr,r=await new Promise(f=>{MAIA.wartet.set(id,f);MAIA.w.postMessage({id,figuren,z:z.map(um),...stufen})});return r&&{z,r}},
+ // Ergebnis: für 1000, 1500, 2000 je [uci, Prozent] des wahrscheinlichsten Zugs
+ async frag(fen){if(MAIA.merk.has(fen))return MAIA.merk.get(fen);const a=await MAIA.rechne(fen);if(!a)return null;const{z,r}=a;
+  const e=r.map(w=>{const i=w.indexOf(Math.max(...w));return[z[i],w[i]]});MAIA.merk.set(fen,e);return e},
+ // Ein Zug wie von einem Menschen mit dieser Elo: zufällig nach Maias Wahrscheinlichkeiten (Temperatur 1).
+ // Nur die seltensten Züge, zusammen höchstens 5 %, fallen weg (Top-p 0,95).
+ waehle(z,w,zufall=Math.random()){const o=z.map((u,i)=>[u,w[i]]).sort((a,b)=>b[1]-a[1]),k=[];let s=0;for(const x of o){k.push(x);s+=x[1];if(s>=95)break}let r=zufall*s;return(k.find(x=>(r-=x[1])<0)||k[0])[0]},
+ async zug(fen,elo,gegner=elo){const a=await MAIA.rechne(fen,{selbst:[elo],gegner:[gegner]});return a&&MAIA.waehle(a.z,a.r[0])}};
