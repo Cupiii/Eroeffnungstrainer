@@ -1,6 +1,7 @@
 // Aus eigenen Partien lernen: Prüfung, Fehler als Aufgaben, Abgleich mit dem Buch, Muster über mehrere Partien, PGN.
 // ST.m: Partien, Zeitpunkt -> {t, elo, f, e, d, z, a}. a = eigene Fehler, sobald geprüft (leer = keine):
 //   s: Übung ab einer Stellung, so viele Halbzüge waren vorgegeben. w: [Halbzug, Bewertung], als du zuerst klar besser und am Zug warst.
+//   q: [Genauigkeit in %, geschätzte Elo; 0 = zu wenige Züge, null = noch nicht geschätzt], siehe auswertung.js
 //   Einträge in a: [Halbzug, Stufe in GUETE, Bewertung davor, danach (Sicht von Weiß), beste Folge, stärkste Antwort]
 // ST.f: Aufgaben daraus, id -> {t, p Partie, e Elo von Maia, z Züge bis zur Stellung, u gespielter Zug, s Stufe, v [davor, danach], b beste Folge, r Antwort, x 1 = ausgeblendet}
 const partien=()=>Object.values(ST.m).sort((a,b)=>b.t-a.t);

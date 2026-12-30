@@ -233,10 +233,11 @@ async function computer(l,c,f,ms,g){ernst=l;const wer=g?'Maia':'Der Computer',ab
 // Analysebrett für ganze Partien: Knöpfe, Bewertung und Kurve (.fix) bleiben beim Scrollen oben stehen
 const ANA_PARTIE=(()=>{const d=document.createElement('div');d.innerHTML=ANA;const A=d.firstChild,f=document.createElement('div'),r=A.querySelector('.r'),b=r.querySelector('[data-an="0"]');b.textContent='Anfang';b.title='Zur Grundstellung';r.querySelector('[data-an="w"]').remove();A.classList.add('partie');f.className='fix';A.prepend(f);f.append(r,A.querySelector('.wert'));f.insertAdjacentHTML('beforeend','<div id="kurve"></div>');return A.outerHTML})();
 // Partien liegen in ST.m, siehe partien.js
+function merkeQ(p,g,e){const q=ST.m[p.t],n=[g,e];p.q=n;if(!q||JSON.stringify(q.q)===JSON.stringify(n))return;q.q=n;SP.sichern('partien')}
 function merke(g,f,ms,e,d){const p={t:Date.now(),elo:g.elo,f,e,d,z:ms.map(m=>m[0]).join(' '),...(g.ab?{s:g.ab}:{})};ST.m[p.t]=p;SP.stutz();SP.sichern('partien');return p}
 const ausgang=p=>p.e==null?'Abgebrochen':p.e===1?'Gewonnen':p.e===0?'Verloren':'Remis';
 const vz=d=>`${d>0?'+':d<0?'−':'±'}${Math.abs(d)}`;
-const partieText=p=>`${new Date(p.t).toLocaleString('de',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})} · ${FA[p.f]} · ${zahl(Math.ceil(p.z.split(' ').length/2),'Zug','Züge')}${p.s?` · Übung ab Zug ${zugNr(p.s)}`:''}${p.d==null?'':` · Elo ${vz(p.d)}`}`;
+const partieText=p=>`${new Date(p.t).toLocaleString('de',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})} · ${FA[p.f]} · ${zahl(Math.ceil(p.z.split(' ').length/2),'Zug','Züge')}${p.s?` · Übung ab Zug ${zugNr(p.s)}`:''}${p.q?` · ${p.q[0]} % genau`:''}${p.d==null?'':` · Elo ${vz(p.d)}`}`;
 const historie=()=>{const P=partien(),z=p=>`<div class="zl"><span><b>${ausgang(p)}</b> gegen Maia ${p.elo}<br><span class="m s">${partieText(p)}</span></span><button class="k" data-w="h${p.t}">Analyse</button></div>`;return P.length?`<div><h3>Letzte Partien</h3>${P.slice(0,5).map(z).join('')}${P.length>5?`<details id="mehr"><summary>${zahl(P.length-5,'ältere Partie','ältere Partien')}</summary>${P.slice(5).map(z).join('')}</details>`:''}</div>`:''};
 // Graph der eigenen Elo: ein Punkt je gewerteter Partie, gleiche Abstände. Antippen oder ziehen zeigt den Wert.
 function eloGraf(){const V=eloVerlauf();if(V.length<2)return'<div><h3>Deine Elo im Verlauf</h3><p class="m s">Der Graph beginnt nach deiner nächsten gewerteten Partie.</p></div>';
@@ -267,8 +268,9 @@ async function analyse(p,coach,start){const l=ernst=neu();spielfeld(true);nav('p
  const kurve=()=>{const k=$('#kurve');if(!k)return;const P=[];for(let j=0;j<=N&&W[j]!=null;j++)P.push([j/N*100,100-chance(W[j])]);const x=akt/N*100;
   k.innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Verlauf der Bewertung, oben ist gut für Weiß">${P.length>1?`<path d="M0 100L${P.map(a=>a.map(n=>n.toFixed(2)).join(' ')).join('L')}L${P.at(-1)[0]} 100Z" fill="#fff"/>`:''}<path d="M0 50H100" stroke="#8a72bd" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>${P.map(([a,b],j)=>G[j]&&wer(j)==='Du'?`<i class="${G[j][4]}" style="left:${a}%;top:${b}%"></i>`:'').join('')}<u style="left:${x}%"></u>`};
  const liste=()=>{const z=$('#zuege');if(!z)return;z.innerHTML=H.slice(1).map((h,k)=>{const j=k+1,q=G[j];return`${k%2?'':`<span>${k/2+1}.</span>`}<button data-j="${j}" class="${q?q[4]:''}${haupt&&j===akt?' an':''}" ${q?`title="${q[2]}"`:''}>${deSan(h.san)}${q?q[1]:''}</button>`}).join('')};
+ let aw=null,eloSatz='Spielstärke wird gleich geschätzt …';
  const bilanz=()=>{const b=$('#bilanz');if(!b)return;const z=s=>GUETE.map(q=>{const n=G.filter((g,j)=>g===q&&wer(j)===s).length;return zahl(n,q[2],q[3])}).join(', ');
-  b.innerHTML=tot?'<p>Stockfish konnte die Partie auf diesem Gerät nicht ganz prüfen. Durchgehen kannst du sie trotzdem.</p>':fertig<=N?`<p>Partie wird geprüft: ${fertig} von ${N+1} Stellungen</p>`:`<p><b>Du:</b> ${z('Du')}</p><p><b>Maia:</b> ${z('Maia')}</p>${fehlerAlle().some(i=>ST.f[i].p===p.t)?'<p class="m s">Deine gröbsten Patzer stehen unter „Partie“ als Aufgaben bereit.</p>':''}`;
+  b.innerHTML=tot?'<p>Stockfish konnte die Partie auf diesem Gerät nicht ganz prüfen. Durchgehen kannst du sie trotzdem.</p>':fertig<=N?`<p>Partie wird geprüft: ${fertig} von ${N+1} Stellungen</p>`:`${aw?auswertungHtml(D,aw,eloSatz):`<p><b>Du:</b> ${z('Du')}</p><p><b>Maia:</b> ${z('Maia')}</p>`}${fehlerAlle().some(i=>ST.f[i].p===p.t)?'<p class="m s">Deine gröbsten Patzer stehen unter „Partie“ als Aufgaben bereit.</p>':''}`;
   const f=T.querySelector('[data-w=fehler]');if(f)f.disabled=!G.some((g,j)=>g&&wer(j)==='Du')};
  const variante=(weg,i)=>{haupt=weg[i]===H[i];hier=[weg,i];if(haupt)akt=i;const ab=weg.findIndex((w,j)=>w!==H[j]);$('#zug').innerHTML=ab<0?'':`<span>Variante:</span>`+weg.slice(ab).map((w,j)=>`<button data-i="${ab+j}" class="${ab+j===i?'an':''}">${nr(weg[ab+j-1].fen,w.san,j===0)}</button>`).join('');kommentar();kurve();liste()};
  // Der Coach braucht die Bewertungen. Ist die Prüfung noch nicht fertig, wartet er.
@@ -287,14 +289,16 @@ async function analyse(p,coach,start){const l=ernst=neu();spielfeld(true);nav('p
  T.onclick=e=>{const j=e.target.closest('[data-j]')?.dataset.j,w=e.target.closest('[data-w]')?.dataset.w,k=e.target.closest('#kurve');if(l!==lauf)return;
   const bu=e.target.closest('[data-buch]')?.dataset.buch;if(bu){aus.ende();return buchLos(bu,p.f,meineSysteme(p.f).includes(SYS[bu]))}if(w==='pgn'){kopiere(pgn(p,D),$('#pgs'),$('#pgt'));return}
   if(j){aus.haupt(+j);if(e.target.closest('#coach,#buch')&&innerWidth<=820)$('#bw').scrollIntoView({block:'start',behavior:'smooth'});return}if(k){if(!zug.war)aus.haupt(stelle(e));return}
+  const kl=e.target.closest('[data-kl]')?.dataset.kl;if(kl&&aw){const[s,x]=kl.split(':'),S=aw.S[s==='i'?p.f:anders(p.f)],J=x==='v'?S.v:S.z[x];if(J.length)aus.haupt(J.find(j=>j>akt)||J[0]);if(innerWidth<=820)$('#bw').scrollIntoView({block:'start',behavior:'smooth'});return}
   if(w==='fehler'){const F=G.map((g,j)=>g&&wer(j)==='Du'?j:0).filter(Boolean);if(F.length)aus.haupt(F.find(j=>j>akt)||F[0])}
   if(w==='hier'){const j=abWo(),z=hier[0].slice(1,j+1).map(x=>x.last);aus.ende();return abHier(z,p.f,{zurueck:()=>analyse(p,false,j),zurueckText:'Zurück zur Analyse'})}
   if(w==='coach'){if($('#coach').hidden)coachen();hin()}if(w==='coachneu')coachen();else COACH.klick(w,D,lebt);
   if(w==='aus'){aus.ende();zeigPartie()}};
  const ok=await SF.pruefe(H.map(h=>h.fen),(j,r)=>{if(l!==lauf)return;werte(D,j,r);fertig=j+1;
    bilanz();coachStand();kurve();if(G[j]||j===N)liste();if(haupt&&(j===akt||j===akt-1))kommentar()},()=>l===lauf);
- if(ernst===l)ernst=0;if(ok&&fertig>N){ablegen(p,D);if(l===lauf)bilanz()}leise();
- if(l===lauf&&!ok){tot=true;bilanz();kommentar()}if(l===lauf&&will)coachen()}
+ if(ernst===l)ernst=0;if(ok&&fertig>N){ablegen(p,D);if(l===lauf){try{aw=auswertung(D)}catch(e){console.error(e)}const q=ST.m[p.t];if(aw&&aw.S[p.f].g!=null)merkeQ(p,Math.round(aw.S[p.f].g),q?.q?.[1]??null);if(p.q?.[1]!=null)eloSatz=eloText(p.q[1],p);bilanz()}}leise();
+ if(l===lauf&&!ok){tot=true;bilanz();kommentar()}if(l===lauf&&will)coachen();
+ if(l===lauf&&aw&&p.q&&p.q[1]==null){const e=await spielstaerke(D,p.f,p.s||0,()=>l===lauf,(i,n)=>{const k=$('#awe');if(k)k.textContent=`Spielstärke wird geschätzt: Zug ${i+1} von ${n}`});if(l!==lauf)return;if(e!=null)merkeQ(p,p.q[0],e);eloSatz=eloText(e,p);const k=$('#awe');if(k)k.innerHTML=eloSatz}}
 
 // ---------- Ansehen ----------
 function ansehen(s,f){const L=neu();spielfeld(true);nav('systeme');B.seite(f);let i=s.m.length;
