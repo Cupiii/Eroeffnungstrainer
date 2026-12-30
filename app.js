@@ -204,7 +204,7 @@ async function computer(l,c,f,ms,g){const wer=g?'Maia':'Der Computer';let gibAuf
  const werten=e=>{if(!g?.zaehlt||alt!=null)return'';alt=meineElo();const n=ST.p.mn||0,me=neueElo(alt,g.elo,e,n);setz({me,mn:n+1});g.zaehlt=false;const d=me-alt;g.d=d;return`<p>Deine Elo: <b>${me}</b> (${d>0?'+':d<0?'−':'±'}${Math.abs(d)})</p>`};
  const maiaZug=async fen=>{MAIA.horch=()=>{const p=$('#mlade');if(p&&l===lauf&&!MAIA.bereit&&!MAIA.tot)p.textContent=`Maia wird geladen: ${MAIA.p}\u00a0%`};const[u]=await Promise.all([MAIA.zug(fen,g.elo,g.farbe===undefined||ST.p.mg?g.elo:meineElo()),warte(500+Math.random()*700)]);return u&&{z:u}};
  const kn=()=>g?.zaehlt?gibAuf?'<p>Wirklich aufgeben? Die Partie zählt dann als verloren.</p><div class="r"><button class="k" data-w="doch">Weiterspielen</button><button class="k an" data-w="ja">Ja, aufgeben</button></div>':'<div class="r"><button class="k" data-w="auf">Aufgeben</button></div>':'<div class="r"><button class="k" data-w="tipp">Besten Zug zeigen</button><button class="k" data-w="zur">Zug zurück</button><button class="k" data-w="aus">Partie beenden</button></div>';
- const schluss=async(t,e)=>{const w=werten(e),p=g&&ms.length>1?merke(g,f,ms,e,g.d??null):null;tafel(`${kopf()}<h2>${t}</h2>${w}${hinweis}<div class="r"><button class="k los" data-w="neu">Neue Partie</button>${p?'<button class="k an" data-w="ana">Partie analysieren</button>':''}<button class="k" data-w="aus">Beenden</button></div>`);const k=await knopf(l);return k==='neu'?nochmal():k==='ana'?analyse(p):zeig()};
+ const schluss=async(t,e)=>{const w=werten(e),p=g&&ms.length>1?merke(g,f,ms,e,g.d??null):null;tafel(`${kopf()}<h2>${t}</h2>${w}${hinweis}<div class="r"><button class="k los" data-w="neu">Neue Partie</button>${p?'<button class="k an" data-w="ana">Partie analysieren</button><button class="k an" data-w="coach">KI-Coach</button>':''}<button class="k" data-w="aus">Beenden</button></div>`);const k=await knopf(l);return k==='neu'?nochmal():k==='ana'||k==='coach'?analyse(p,k==='coach'):zeig()};
  for(;;){if(c.game_over()){const matt=c.in_checkmate(),verl=c.turn()===f;B.zeig(c.fen(),ms.at(-1)[0]);return schluss(matt?verl?`Matt. ${wer} hat gewonnen.`:'Matt. Du hast gewonnen.':'Remis.',matt?verl?0:1:.5)}
   const fen=c.fen();
   if(c.turn()!==f){tafel(`${kopf()}${hinweis}<p id="mlade">${wer} überlegt …</p>`);B.zeig(fen,ms.at(-1)?.[0]);const[,kraft,tiefe]=KRAFT[Math.min(2,ST.p.kraft)],r=await gilt(l,g?maiaZug(fen):SF.frag(fen,{kraft,tiefe,zeit:3000}));
@@ -229,10 +229,11 @@ const historie=()=>ST.p.mh?.length?`<div><h3>Letzte Partien</h3>${ST.p.mh.map((p
 // Güte eines Zugs wie bei Lichess: Verlust an Gewinnchance in Prozentpunkten
 const chance=v=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,v))));
 const GUETE=[[15,'??','Patzer','Patzer','q3'],[10,'?','Fehler','Fehler','q2'],[5,'?!','Ungenauigkeit','Ungenauigkeiten','q1']];
-async function analyse(p){const l=neu();spielfeld(true);nav('partie');scrollTo(0,0);B.seite(p.f);$('#zug').innerHTML='';
+// coach: den KI-Coach fragen, sobald die Partie geprüft ist
+async function analyse(p,coach){const l=neu();spielfeld(true);nav('partie');scrollTo(0,0);B.seite(p.f);$('#zug').innerHTML='';
  const c=new Chess(),H=[{fen:c.fen(),last:null}];for(const u of p.z.split(' ')){const m=zieh(c,u);if(!m)break;H.push({fen:c.fen(),last:u,san:m.san})}
  const N=H.length-1,W=Array(N+1).fill(null),E=Array(N+1).fill(null),G=Array(N+1).fill(null),amZug=j=>H[j].fen.split(' ')[1],wer=j=>amZug(j-1)===p.f?'Du':'Maia';let fertig=0,akt=0,haupt=true,tot=false;
- tafel(`<div><p class="m s">${partieText(p)}</p><h2>${ausgang(p)} gegen Maia ${p.elo}</h2></div>${ANA.replace('>Aufgabe<','>Anfang<').replace('Zur Ausgangsstellung der Aufgabe','Zur Grundstellung').replace('<button class="k" data-an="w">Weg</button>','')}<p id="ank" class="sag"></p><div id="kurve"></div><div id="bilanz"></div><div id="zuege"></div><div class="r"><button class="k an" data-w="fehler" disabled>Mein nächster Fehler</button><button class="k" data-w="aus">Zurück</button></div>`);
+ tafel(`<div><p class="m s">${partieText(p)}</p><h2>${ausgang(p)} gegen Maia ${p.elo}</h2></div>${ANA.replace('>Aufgabe<','>Anfang<').replace('Zur Ausgangsstellung der Aufgabe','Zur Grundstellung').replace('<button class="k" data-an="w">Weg</button>','')}<p id="ank" class="sag"></p><div id="kurve"></div><div id="bilanz"></div><div id="zuege"></div><section id="coach" aria-live="off" hidden></section><div class="r"><button class="k an" data-w="fehler" disabled>Nächster Fehler</button><button class="k an" data-w="coach">KI-Coach</button><button class="k" data-w="aus">Zurück</button></div>`);
  const kommentar=()=>{const j=akt,k=$('#ank');if(!k)return;if(!haupt){k.textContent='Du probierst eine eigene Variante. Tippe auf einen Zug der Partie, um zurückzukehren.';return}
   if(!j){k.textContent='Grundstellung. Gehe mit › durch die Partie.';return}
   const n=`<b>${nr(H[j-1].fen,H[j].san)}</b>`,q=G[j],b=E[j-1];if(W[j]==null||W[j-1]==null){k.innerHTML=`${n} ${tot?'wurde nicht geprüft.':'wird noch geprüft.'}`;return}
@@ -244,16 +245,21 @@ async function analyse(p){const l=neu();spielfeld(true);nav('partie');scrollTo(0
   b.innerHTML=tot?'<p>Stockfish konnte die Partie auf diesem Gerät nicht ganz prüfen. Durchgehen kannst du sie trotzdem.</p>':fertig<=N?`<p>Partie wird geprüft: ${fertig} von ${N+1} Stellungen</p>`:`<p><b>Du:</b> ${z('Du')}</p><p><b>Maia:</b> ${z('Maia')}</p>`;
   const f=T.querySelector('[data-w=fehler]');if(f)f.disabled=!G.some((g,j)=>g&&wer(j)==='Du')};
  const variante=(weg,i)=>{haupt=weg[i]===H[i];if(haupt)akt=i;const ab=weg.findIndex((w,j)=>w!==H[j]);$('#zug').innerHTML=ab<0?'':`<span>Variante:</span>`+weg.slice(ab).map((w,j)=>`<button data-i="${ab+j}" class="${ab+j===i?'an':''}">${nr(weg[ab+j-1].fen,w.san,j===0)}</button>`).join('');kommentar();kurve();liste()};
- B.zeig(H[0].fen);const aus=probiere(l,H,null,{haupt:H,i:0,notiz:variante});aus.los();bilanz();
+ // Der Coach braucht die Bewertungen. Ist die Prüfung noch nicht fertig, wartet er.
+ const D={p,H,W,E,G,wer},lebt=()=>l===lauf,hin=()=>$('#coach').scrollIntoView({block:'start',behavior:'smooth'});let will=false;
+ const coachStand=()=>{if(will&&!tot&&fertig<=N)$('#coach').innerHTML=`<h2>KI-Coach</h2><p>Stockfish prüft zuerst die Partie: ${fertig} von ${N+1} Stellungen. Danach antwortet der Coach.</p>`};
+ const coachen=()=>{$('#coach').hidden=false;if(tot||fertig>N){will=false;COACH.frag(D,lebt)}else{will=true;coachStand()}};
+ B.zeig(H[0].fen);const aus=probiere(l,H,null,{haupt:H,i:0,notiz:variante});aus.los();bilanz();{const alt=COACH.alle()[p.t];if(alt)COACH.zeig(D,alt);if(coach){if(!alt)coachen();hin()}}
  T.onclick=e=>{const j=e.target.closest('[data-j]')?.dataset.j,w=e.target.closest('[data-w]')?.dataset.w,k=e.target.closest('#kurve');if(l!==lauf)return;
-  if(j)return aus.haupt(+j);if(k){const r=k.getBoundingClientRect();return aus.haupt(Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*N))}
+  if(j){aus.haupt(+j);if(e.target.closest('#coach')&&innerWidth<=820)$('#bw').scrollIntoView({block:'start',behavior:'smooth'});return}if(k){const r=k.getBoundingClientRect();return aus.haupt(Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*N))}
   if(w==='fehler'){const F=G.map((g,j)=>g&&wer(j)==='Du'?j:0).filter(Boolean);if(F.length)aus.haupt(F.find(j=>j>akt)||F[0])}
+  if(w==='coach'){if($('#coach').hidden)coachen();hin()}if(w==='coachneu')coachen();if(w==='coachkopie')COACH.kopiere(D);
   if(w==='aus'){aus.ende();zeigPartie()}};
  const ok=await SF.pruefe(H.map(h=>h.fen),(j,r)=>{if(l!==lauf)return;const s=amZug(j)==='w'?1:-1;let v;
    if(r)v=s*r.v;else{const x=new Chess(H[j].fen);v=x.in_checkmate()?-s*3000:0}
    W[j]=v;E[j]=r;fertig=j+1;if(j&&E[j-1]&&E[j-1].z!==H[j].last){const t=amZug(j-1)==='w'?1:-1,d=t*(chance(W[j-1])-chance(W[j]));G[j]=GUETE.find(q=>d>=q[0])||null}
-   bilanz();kurve();if(G[j]||j===N)liste();if(haupt&&(j===akt||j===akt-1))kommentar()},()=>l===lauf);
- if(l===lauf&&!ok){tot=true;bilanz();kommentar()}}
+   bilanz();coachStand();kurve();if(G[j]||j===N)liste();if(haupt&&(j===akt||j===akt-1))kommentar()},()=>l===lauf);
+ if(l===lauf&&!ok){tot=true;bilanz();kommentar()}if(l===lauf&&will)coachen()}
 
 // ---------- Ansehen ----------
 function ansehen(s,f){const L=neu();spielfeld(true);nav('systeme');B.seite(f);let i=s.m.length;
