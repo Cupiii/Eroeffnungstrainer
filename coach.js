@@ -1,7 +1,24 @@
 // KI-Coach: Claude erklärt eine geprüfte Partie. Innerhalb von Claude antwortet er direkt auf der Seite,
-// überall sonst gibt es die fertige Frage zum Kopieren. Bewertungen und Varianten kommen immer von Stockfish.
+// sonst mit eigenem API-Schlüssel direkt oder ohne Schlüssel als fertige Frage zum Kopieren. Bewertungen und Varianten kommen immer von Stockfish.
 const COACH={
  ki:(async()=>{try{return await window.claude?.use?.('sample')||null}catch(e){return null}})(),
+ // Eigener Schlüssel: nur in diesem Browser, nie im Lernstand ST, damit er weder abgeglichen noch mitkopiert wird
+ schluessel(k){try{if(k===undefined)return localStorage.getItem('et-schluessel')||'';if(k)localStorage.setItem('et-schluessel',k);else localStorage.removeItem('et-schluessel');return true}catch(e){return k===undefined?'':false}},
+ // Direkte Anfrage an die Claude-API, gleiche Form wie claude.use('sample'). PREIS: Dollar je Million Tokens
+ MODELL:'claude-sonnet-5-6',PREIS:[2,10],
+ async api(frage,{signal,onText}={}){const fehler=(code,t='')=>Object.assign(Error(t||code),{code});let a;
+  try{a=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':COACH.schluessel(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:COACH.MODELL,max_tokens:6000,output_config:{effort:'low'},stream:true,messages:[{role:'user',content:frage}]})})}catch(e){if(signal?.aborted)throw e;throw fehler('netz')}
+  if(!a.ok){let t='';try{t=(await a.json()).error?.message||''}catch(e){}throw fehler(a.status===401||a.status===403?'schluessel':/credit balance/i.test(t)||a.status===402?'guthaben':a.status===429||a.status===529?'voll':'api',t)}
+  const l=a.body.getReader(),dec=new TextDecoder();let rest='',text='',ende='',ein=0,aus=0;
+  for(;;){const{done,value}=await l.read();rest+=done?dec.decode():dec.decode(value,{stream:true});const Z=rest.split('\n');rest=done?'':Z.pop();
+   for(const z of Z){if(!z.startsWith('data:'))continue;let d;try{d=JSON.parse(z.slice(5))}catch(e){continue}
+    if(d.type==='error')throw fehler(d.error?.type==='overloaded_error'?'voll':'api',d.error?.message);
+    if(d.type==='message_start')ein=d.message?.usage?.input_tokens||0;
+    if(d.type==='content_block_delta'&&d.delta?.type==='text_delta'){text+=d.delta.text;onText?.({text,delta:d.delta.text})}
+    if(d.type==='message_delta'){ende=d.delta?.stop_reason||ende;aus=d.usage?.output_tokens||aus}}
+   if(done)break}
+  if(!ende&&text)ende='max_tokens';return{text,truncated:ende==='max_tokens',cent:(ein*COACH.PREIS[0]+aus*COACH.PREIS[1])/1e4}},
+ FEHLER:{rate_limited:'Dein Claude-Kontingent ist gerade ausgeschöpft. Versuch es später noch einmal.',schluessel:'Claude nimmt den Schlüssel nicht an. Prüfe ihn unter „Einstellungen“.',guthaben:'Dein API-Guthaben ist aufgebraucht. Du kannst es in der Claude Console aufladen.',voll:'Claude ist gerade ausgelastet oder dein Limit ist erreicht. Versuch es gleich noch einmal.',netz:'Claude ist nicht erreichbar. Prüfe deine Internetverbindung.'},
  // Antworten liegen nur auf diesem Gerät, für die Partien aus der Liste „Letzte Partien“
  alle(){try{return JSON.parse(localStorage.getItem('et-coach')||'{}')||{}}catch(e){return{}}},
  merke(t,text){try{const a=COACH.alle(),da=new Set((ST.p.mh||[]).map(p=>String(p.t))),n={};for(const k in a)if(da.has(k))n[k]=a[k];n[t]=text;localStorage.setItem('et-coach',JSON.stringify(n))}catch(e){}},
@@ -49,17 +66,17 @@ Eine Gewohnheit für die nächste Partie und eine Übung dazu.`},
  // Zeichnet in #coach. lebt(): Ist die Analyse noch offen?
  zeig(d,text){const c=$('#coach');if(!c)return;c.hidden=false;c.innerHTML=`<h2>KI-Coach</h2><div class="ct">${COACH.html(text,d.H)}</div><p class="m s">Von Claude geschrieben, Bewertungen von Stockfish. Tippe auf einen Zug, um ihn am Brett zu sehen.</p><div class="r"><button class="k" data-w="coachneu">Neu fragen</button></div>`},
  async frag(d,lebt){const c=$('#coach');if(!c||COACH.an===d)return;COACH.an=d;c.hidden=false;const kopf='<h2>KI-Coach</h2>';
-  try{c.innerHTML=`${kopf}<p role="status">Der Coach liest die Partie …</p>`;const ki=await Promise.race([COACH.ki,warte(8000)]);if(!lebt())return;
+  try{c.innerHTML=`${kopf}<p role="status">Der Coach liest die Partie …</p>`;const ki=await Promise.race([COACH.ki,warte(8000)])||(COACH.schluessel()?COACH.api:null);if(!lebt())return;
    if(!ki)return COACH.kopie(d);
    const stop=new AbortController();let r,da=false;
    try{r=await ki(COACH.frage(d,true),{signal:stop.signal,modelTier:'default',onText:({text})=>{if(!lebt())return stop.abort();if(!text||/^Thinking/.test(text))return;c.innerHTML=`${kopf}<div class="ct">${COACH.html(text,d.H)}</div><p class="m s">Der Coach schreibt …</p>`;if(!da){da=true;COACH.hin()}}})}
    catch(e){if(!lebt())return;if(e?.code==='not_granted')return COACH.kopie(d,'Claude darf auf dieser Seite gerade nicht antworten.');
-    c.innerHTML=`${kopf}${sag(e?.code==='rate_limited'?'Dein Claude-Kontingent ist gerade ausgeschöpft. Versuch es später noch einmal.':'Der Coach hat nicht geantwortet.','nein')}<div class="r"><button class="k an" data-w="coachneu">Nochmal versuchen</button></div>`;return}
+    c.innerHTML=`${kopf}${sag(COACH.FEHLER[e?.code]||`Der Coach hat nicht geantwortet.${e?.code==='api'&&e.message!=='api'?' Meldung: '+esc(e.message):''}`,'nein')}<div class="r"><button class="k an" data-w="coachneu">Nochmal versuchen</button>${window.claude?'':'<button class="k" data-w="coachfrage">Frage kopieren</button>'}</div>`;return}
    if(!lebt())return;const t=(r.text||'').trim();if(!t){c.innerHTML=`${kopf}${sag('Der Coach hat nicht geantwortet.','nein')}<div class="r"><button class="k an" data-w="coachneu">Nochmal versuchen</button></div>`;return}
-   if(!r.truncated)COACH.merke(d.p.t,t);COACH.zeig(d,t);if(r.truncated)c.querySelector('.ct').insertAdjacentHTML('beforeend','<p class="m">Die Antwort wurde hier abgeschnitten.</p>')}
+   if(!r.truncated)COACH.merke(d.p.t,t);COACH.zeig(d,t);if(r.cent)c.querySelector('p.m').append(` Kosten: etwa ${r.cent<.1?'0,1':r.cent.toFixed(1).replace('.',',')} Cent.`);if(r.truncated)c.querySelector('.ct').insertAdjacentHTML('beforeend','<p class="m">Die Antwort wurde hier abgeschnitten.</p>')}
   finally{if(COACH.an===d)COACH.an=null}},
  // Holt die Antwort an den oberen Rand, wenn der Coach gerade zu sehen ist
  hin(){const c=$('#coach'),y=c.getBoundingClientRect().top;if(y>0&&y<innerHeight)c.scrollIntoView({block:'start',behavior:'smooth'})},
  // Ohne Claude auf der Seite: Frage kopieren und in Claude einfügen
- kopie(d,grund=''){const c=$('#coach');c.innerHTML=`<h2>KI-Coach</h2><p>${grund?grund+' ':''}Die Frage an den Coach ist fertig, mit allen Zügen und Bewertungen. Kopiere sie und füge sie in Claude ein.</p><div class="r"><button class="k an" data-w="coachkopie">Frage kopieren</button><a class="k" href="https://claude.ai/new" target="_blank" rel="noopener">Claude öffnen</a></div><p class="s" role="status" id="cks"></p><textarea id="ckt" rows="5" readonly hidden aria-label="Frage an den Coach"></textarea>`;COACH.hin()},
+ kopie(d,grund=''){const c=$('#coach');c.innerHTML=`<h2>KI-Coach</h2><p>${grund?grund+' ':''}Die Frage an den Coach ist fertig, mit allen Zügen und Bewertungen. Kopiere sie und füge sie in Claude ein.</p><div class="r"><button class="k an" data-w="coachkopie">Frage kopieren</button><a class="k" href="https://claude.ai/new" target="_blank" rel="noopener">Claude öffnen</a></div>${window.claude||COACH.schluessel()?'':'<p class="m s">Mit einem API-Schlüssel antwortet der Coach direkt hier. Du hinterlegst ihn unter <a href="#einstellungen" style="color:var(--v)">Einstellungen</a>.</p>'}<p class="s" role="status" id="cks"></p><textarea id="ckt" rows="5" readonly hidden aria-label="Frage an den Coach"></textarea>`;COACH.hin()},
  async kopiere(d){const t=COACH.frage(d,false);try{await navigator.clipboard.writeText(t);$('#cks').textContent='Kopiert. Jetzt Claude öffnen und einfügen.'}catch(e){const f=$('#ckt');f.hidden=false;f.value=t;f.select();$('#cks').textContent='Kopieren ist hier gesperrt. Der Text steht im Feld, bitte von Hand kopieren.'}}};
