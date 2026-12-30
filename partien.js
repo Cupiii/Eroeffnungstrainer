@@ -1,6 +1,7 @@
 // Aus eigenen Partien lernen: Prüfung, Fehler als Aufgaben, Abgleich mit dem Buch, Muster über mehrere Partien, PGN.
 // ST.m: Partien, Zeitpunkt -> {t, elo, f, e, d, z, a}. a = eigene Fehler, sobald geprüft (leer = keine):
-//   [Halbzug, Stufe in GUETE, Bewertung davor, danach (Sicht von Weiß), beste Folge, stärkste Antwort]
+//   s: Übung ab einer Stellung, so viele Halbzüge waren vorgegeben. w: [Halbzug, Bewertung], als du zuerst klar besser und am Zug warst.
+//   Einträge in a: [Halbzug, Stufe in GUETE, Bewertung davor, danach (Sicht von Weiß), beste Folge, stärkste Antwort]
 // ST.f: Aufgaben daraus, id -> {t, p Partie, e Elo von Maia, z Züge bis zur Stellung, u gespielter Zug, s Stufe, v [davor, danach], b beste Folge, r Antwort, x 1 = ausgeblendet}
 const partien=()=>Object.values(ST.m).sort((a,b)=>b.t-a.t);
 const datum=t=>new Date(t).toLocaleDateString('de',{day:'numeric',month:'numeric'});
@@ -11,8 +12,9 @@ function werte({H,W,E,G},j,r){const s=amZugIn(H[j])==='w'?1:-1;let v;if(r)v=s*r.
  W[j]=v;E[j]=r;if(j&&E[j-1]&&E[j-1].z!==H[j].last){const t=amZugIn(H[j-1])==='w'?1:-1,d=t*(chance(W[j-1])-chance(W[j]));G[j]=GUETE.find(q=>d>=q[0])||null}}
 // Ergebnis der Prüfung merken und die gröbsten Fehler (höchstens 4 je Partie) zu Aufgaben machen
 function ablegen(p,{H,W,E,G}){const q=ST.m[p.t];if(!q||q.a)return;const t=p.f==='w'?1:-1,a=[];
- for(let j=1;j<H.length;j++)if(G[j]&&amZugIn(H[j-1])===p.f)a.push([j,GUETE.indexOf(G[j]),W[j-1],W[j],E[j-1].pv.slice(0,4).join(' '),E[j]?.pv[0]||'']);
+ for(let j=(p.s||0)+1;j<H.length;j++)if(G[j]&&amZugIn(H[j-1])===p.f)a.push([j,GUETE.indexOf(G[j]),W[j-1],W[j],E[j-1].pv.slice(0,4).join(' '),E[j]?.pv[0]||'']);
  const verlust=x=>t*(chance(x[2])-chance(x[3]));q.a=p.a=[...a].sort((x,y)=>verlust(y)-verlust(x)).slice(0,10).sort((x,y)=>x[0]-y[0]);
+ if(!p.s){const j=H.findIndex((h,j)=>j&&E[j]&&amZugIn(h)===p.f&&klar(t*W[j]));if(j>0)q.w=p.w=[j,W[j]]}
  const Z=p.z.split(' '),h=tag(),jz=jetzt();let neu=false;
  [...a].filter(x=>x[1]<2&&x[0]>1).sort((x,y)=>verlust(y)-verlust(x)).slice(0,4).forEach(([j,s,v0,v1,b,r])=>{const id='f'+hash(key(H[j-1].fen));if(ST.f[id])return;
   ST.f[id]={t:jz,p:p.t,e:p.elo,z:Z.slice(0,j-1).join(' '),u:Z[j-1],s,v:[v0,v1],b,r};if(!ST.k[id]){ST.k[id]=[h+1,0,2.2,0,0,jz];SP.dirty.add(SP.eimer(id))}neu=true});
@@ -41,12 +43,12 @@ async function fehlerAufgabe(l,id,zaehler){scrollTo(0,0);const x=ST.f[id],S=stel
   B.blitz(n>0);if(n)weg.push({fen:c.fen(),last:u,san:m.san});await pause(l,n?500:900)}
  if(!n){B.zeig(fen,last);B.pfeil([[beste[0],'g'],...(u!=='auf'?[[u,'r']]:[])])}
  note(id,n);const aus=probiere(l,weg,film_),erg=new Chess(fen);zieh(erg,x.u);
- tafel(`<h2 style="color:var(${n?'--gut':'--weh'})">${n?'Richtig':'Besser wäre '+bs}</h2>${ANA}${sag(`${urteil_}Stark ist <b>${folge(fen,beste)}</b>.`,n?'ja':'nein')}<p>In der Partie kam <b>${san}</b>. Die Bewertung ging von ${wertText(x.v[0])} auf ${Math.abs(x.v[1])===3000?'Matt':wertText(x.v[1])}${x.r?`, denn darauf ist ${nr(erg.fen(),zieh(new Chess(erg.fen()),x.r).san)} stark`:''}.</p><div class="r"><button class="k an" data-w="ok">Weiter</button><button class="k" data-w="nie">Nicht mehr zeigen</button></div>`);
- aus.los();const w=await knopf(l);aus.ende();if(w==='nie'){ST.f[id].x=1;SP.sichern('fehler')}return n}
+ tafel(`<h2 style="color:var(${n?'--gut':'--weh'})">${n?'Richtig':'Besser wäre '+bs}</h2>${ANA}${sag(`${urteil_}Stark ist <b>${folge(fen,beste)}</b>.`,n?'ja':'nein')}<p>In der Partie kam <b>${san}</b>. Die Bewertung ging von ${wertText(x.v[0])} auf ${Math.abs(x.v[1])===3000?'Matt':wertText(x.v[1])}${x.r?`, denn darauf ist ${nr(erg.fen(),zieh(new Chess(erg.fen()),x.r).san)} stark`:''}.</p><div class="r"><button class="k an" data-w="ok">Weiter</button><button class="k" data-w="spiel">Ab hier gegen Maia</button><button class="k" data-w="nie">Nicht mehr zeigen</button></div>`);
+ aus.los();const w=await knopf(l);aus.ende();if(w==='nie'){ST.f[id].x=1;SP.sichern('fehler')}if(w==='spiel')await abHier(x.z.split(' '),f,{innen:l});return n}
 async function fehlerUeben(l,ids){for(let i=0;i<ids.length;i++)if(ST.f[ids[i]])await fehlerAufgabe(l,ids[i],`Eigener Fehler ${i+1} von ${ids.length}`)}
 // Kasten auf der Seite „Partie“
-function lernKasten(){const a=fehlerAlle().length,d=fehlerFaellig().length,g=partien().slice(0,20).filter(p=>p.a).length,o=ungeprueft();if(!partien().length)return'';
- return`<h3>Aus deinen Partien lernen</h3><p>${a?`${zahl(a,'Stellung','Stellungen')}, in denen du etwas übersehen hast${d?`, ${d} davon heute fällig`:''}.`:o?'Deine Partien werden geprüft. Danach stehen deine Fehler hier als Aufgaben.':'Noch keine groben Fehler gefunden.'}${a&&o?' <span class="m s">Weitere Partien werden gerade geprüft.</span>':''}</p><div class="r"><button class="k an" data-w="eigene" ${a?'':'disabled'}>Eigene Fehler üben</button><button class="k" data-w="muster" ${g>=3?'':'disabled'}>Muster erkennen</button></div>${g<3?'<p class="m s">„Muster erkennen“ braucht mindestens drei geprüfte Partien.</p>':''}`}
+function lernKasten(){const a=fehlerAlle().length,d=fehlerFaellig().length,g=partien().filter(p=>p.a&&!p.s).slice(0,20).length,o=ungeprueft(),v=vorteile(),vs=v.filter(x=>x.g[1]).length;if(!partien().length)return'';
+ return`<h3>Aus deinen Partien lernen</h3><p>${a?`${zahl(a,'Stellung','Stellungen')}, in denen du etwas übersehen hast${d?`, ${d} davon heute fällig`:''}.`:o?'Deine Partien werden geprüft. Danach stehen deine Fehler hier als Aufgaben.':'Noch keine groben Fehler gefunden.'}${a&&o?' <span class="m s">Weitere Partien werden gerade geprüft.</span>':''}</p><div class="r"><button class="k an" data-w="eigene" ${a?'':'disabled'}>Eigene Fehler üben</button><button class="k" data-w="muster" ${g>=3?'':'disabled'}>Muster erkennen</button><button class="k" data-w="vorteil" ${v.length?'':'disabled'}>Vorteil verwerten</button></div>${v.length?`<p class="m s">Vorteil verwerten: ${zahl(v.length,'Stellung','Stellungen')} aus deinen Partien, in denen du klar besser standest. ${vs} davon schon gewonnen.</p>`:''}${g<3?'<p class="m s">„Muster erkennen“ braucht mindestens drei geprüfte Partien.</p>':''}`}
 function fehlerStand(){const k=$('#lern');if(k)k.innerHTML=lernKasten()}
 
 // ---------- Abgleich mit dem Buch ----------
@@ -75,7 +77,7 @@ function pgn(p,{H,W,G}={H:stellungen(p),W:[],G:[]}){const e=p.e==null?'*':p.e===
 async function kopiere(t,status,feld){try{await navigator.clipboard.writeText(t);status.textContent='Kopiert.';return true}catch(e){feld.hidden=false;feld.value=t;feld.select();status.textContent='Kopieren ist hier gesperrt. Der Text steht im Feld, bitte von Hand kopieren.';return false}}
 
 // ---------- Muster über mehrere Partien ----------
-function musterDaten(){const L=partien().filter(p=>p.a).slice(0,20).map((p,i)=>({p,n:i+1,H:stellungen(p)})),F=[];
+function musterDaten(){const L=partien().filter(p=>p.a&&!p.s).slice(0,20).map((p,i)=>({p,n:i+1,H:stellungen(p)})),F=[];
  for(const g of L)for(const a of g.p.a){const[j,s,v0,v1,b,r]=a,H=g.H,vor=new Chess(H[j-1].fen),nach=new Chess(H[j].fen),offiz=H[j-1].fen.split(' ')[0].replace(/[^nbrq]/gi,'').length,bz=vor.moves({verbose:true}).find(m=>uci(m)===b.split(' ')[0]),rz=nach.moves({verbose:true}).find(m=>uci(m)===r),t=g.p.f==='w'?1:-1;
   F.push({g,j,s,v0,v1,b,r,ph:offiz<=6?2:j<=20?0:1,schlaegt:!!rz?.captured,haette:!!bz?.captured,matt:t*v1<=-2900,mattWeg:t*v0>=2900&&t*v1<2900})}
  return{L,F}}
