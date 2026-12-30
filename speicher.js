@@ -8,6 +8,11 @@ const ST={
  p:{a:{'damengambit:w':1},elo:1,neu:1,kraft:1,t:0},// Einstellungen; a: Eröffnung:Farbe -> 1 (alle Systeme) oder Liste
  g:{},                                    // gelernte Systeme: id:Farbe -> Zeitstempel
  l:{}};                                   // Tagebuch: Tag -> Gerät -> [richtig, falsch]
+// Verlauf der eigenen Elo, ST.p.eh: [Zeitpunkt, Elo, 1 = Startwert oder von Hand gesetzt], ältester Eintrag zuerst, höchstens 300.
+// Für Partien von früher, als es den Verlauf noch nicht gab: rückwärts aus den gemerkten letzten Partien
+const eloAlt=p=>{if(p.me==null)return[];const R=(p.mh||[]).filter(g=>g.d!=null).sort((a,b)=>b.t-a.t),o=[];let e=p.me;for(const g of R){o.unshift([g.t,e]);e-=g.d}o.unshift([R.length?R.at(-1).t-1:Date.now(),e,1]);return o};
+const eloVerlauf=()=>ST.p.eh?.length?ST.p.eh:eloAlt(ST.p);
+const eloMisch=(a=[],b=[])=>[...new Map([...a,...b].map(x=>[x[0],x])).values()].sort((x,y)=>x[0]-y[0]).slice(-300);
 const SP={db:null,dirty:new Set(),
  dev:(()=>{try{let d=localStorage.getItem('et-geraet');if(!d){d='g'+Math.random().toString(36).slice(2,8);localStorage.setItem('et-geraet',d)}return d}catch(e){return'g'+Math.random().toString(36).slice(2,8)}})(),
  eimer:id=>'karten-'+parseInt(id.slice(-1),36)%16,
@@ -25,10 +30,11 @@ const SP={db:null,dirty:new Set(),
   for(const[d,v]of Object.entries(obj(s.l)))if(/^\d+$/.test(d))for(const[m,n]of Object.entries(obj(v)))if(/^[a-z0-9]+$/.test(m)&&Array.isArray(n)&&n.length===2&&n.every(z))(l[d]=l[d]||{})[m]=n;
   const q=obj(s.p);for(const[i,v]of Object.entries(obj(q.a)))if(/^[a-z0-9-]+:[wb]$/.test(i)&&(v===1||Array.isArray(v)&&v.length&&v.every(x=>/^[a-z0-9-]+\/[a-z0-9-]+$/.test(x))))a[i]=v;
   const p={...ST.p,a:Object.keys(a).length?a:ST.p.a};for(const n of['elo','neu','kraft','auf','ani','me','mn','mg'])if(z(q[n]))p[n]=q[n];p.elo=Math.min(2,Math.max(0,p.elo|0));p.kraft=Math.min(3,Math.max(0,p.kraft|0));if(p.me!=null)p.me=Math.min(2600,Math.max(300,Math.round(p.me)));const mh=(Array.isArray(q.mh)?q.mh:[]).filter(x=>x&&z(x.t)&&z(x.elo)&&/^[wb]$/.test(x.f)&&[0,.5,1,null].includes(x.e)&&(x.d==null||z(x.d))&&typeof x.z==='string'&&/^([a-h][1-8][a-h][1-8][qrbn]?( |$))+$/.test(x.z)).map(({t,elo,f,e,d,z})=>({t,elo,f,e,d:d??null,z}));if(mh.length)p.mh=[...mh,...(ST.p.mh||[]).filter(a=>!mh.some(b=>b.t===a.t))].sort((a,b)=>b.t-a.t).slice(0,5);if(p.mg&&!(p.mg>=300&&p.mg<=2600))p.mg=0;p.vor=Math.max(ST.p.vor||0,z(q.vor)?q.vor:0);
+  if(z(q.me)){const eh=(Array.isArray(q.eh)?q.eh:[]).filter(x=>Array.isArray(x)&&z(x[0])&&z(x[1])&&x[1]>=300&&x[1]<=2600).map(x=>x[2]?[x[0],x[1],1]:[x[0],x[1]]);p.eh=eh.length?eloMisch(eh):eloAlt({me:p.me,mh})}
   ST.p=p;SP.nimm('karten-0',{k});SP.nimm('gelernt',{g});SP.nimm('tagebuch',{l,r:ST.p.r||0});for(let i=0;i<16;i++)SP.dirty.add('karten-'+i);SP.dirty.add('gelernt');SP.dirty.add('tagebuch');setz({});return Object.keys(k).length},
  nimm(id,d){let neu=false;if(!d)return neu;
   if(id.startsWith('karten-'))for(const c in d.k||{}){const a=ST.k[c],b=d.k[c];if(b[5]<(ST.p.r||0)){SP.dirty.add(id);continue}if(!a||b[5]>a[5]){ST.k[c]=[...b];neu=true}else if(a[5]>b[5])SP.dirty.add(id)}
-  if(id==='profil'&&d.p){const v0=ST.p.vor||0,v1=d.p.vor||0,vm=Math.max(v0,v1),alt=ST.p.r||0,r=Math.max(alt,d.p.r||0);if(d.p.t>ST.p.t){ST.p=JSON.parse(JSON.stringify(d.p));neu=true}if(vm){ST.p.vor=vm;if(vm>v0)neu=true;if(v1<vm)SP.dirty.add('profil')}if(r){ST.p.r=r;if((d.p.r||0)<r)SP.dirty.add('profil');if(r>alt){SP.leeren(r);neu=true}}}
+  if(id==='profil'&&d.p){const v0=ST.p.vor||0,v1=d.p.vor||0,vm=Math.max(v0,v1),alt=ST.p.r||0,r=Math.max(alt,d.p.r||0);const ea=ST.p.eh,eb=d.p.eh;if(d.p.t>ST.p.t){ST.p=JSON.parse(JSON.stringify(d.p));neu=true}if(ea||eb){const m=eloMisch(ea,eb);if(m.length>(ea?.length||0))neu=true;if(m.length>(eb?.length||0))SP.dirty.add('profil');ST.p.eh=JSON.parse(JSON.stringify(m))}if(vm){ST.p.vor=vm;if(vm>v0)neu=true;if(v1<vm)SP.dirty.add('profil')}if(r){ST.p.r=r;if((d.p.r||0)<r)SP.dirty.add('profil');if(r>alt){SP.leeren(r);neu=true}}}
   if(id==='gelernt')for(const c in d.g||{})if(d.g[c]<(ST.p.r||0))SP.dirty.add(id);else if(!ST.g[c]||ST.g[c]<d.g[c]){ST.g[c]=d.g[c];neu=true}
   if(id==='tagebuch'&&(d.r||0)<(ST.p.r||0))SP.dirty.add(id);else if(id==='tagebuch')for(const t in d.l||{})for(const g in d.l[t]){const a=(ST.l[t]=ST.l[t]||{})[g];if(!a||a[0]+a[1]<d.l[t][g][0]+d.l[t][g][1]){ST.l[t][g]=[...d.l[t][g]];neu=true}}
   return neu},
