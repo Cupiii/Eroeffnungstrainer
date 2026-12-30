@@ -173,7 +173,7 @@ async function aufgaben(l,liste){let r=0;for(let i=0;i<liste.length;i++)r+=await
 const KRAFT=[['Leicht',0,2],['Mittel',5,5],['Stark',12,10]];
 // Gegen Maia. ST.p.me: eigene Elo, mn: gewertete Partien, mg: feste Stärke des Gegners oder 0 = passend zur eigenen Elo
 const MAIA_VON=300,MAIA_BIS=2600,meineElo=()=>ST.p.me??300;
-const passend=()=>meineElo()+(Math.random()<.5?-20:20);
+const passend=()=>meineElo()+Math.floor(Math.random()*41)-20; // gleichverteilt von -20 bis +20
 // Neue Elo nach der üblichen Formel. Am Anfang große Schritte, damit die Zahl schnell passt. e: 1 Sieg, 0.5 Remis, 0 Niederlage
 const neueElo=(ich,geg,e,n)=>Math.min(MAIA_BIS,Math.max(MAIA_VON,Math.round(ich+(n<10?80:n<30?40:20)*(e-1/(1+10**((geg-ich)/400))))));
 async function partie(l,wahl){const A=aktiv().filter(([s,f])=>!wahl||s.o.id+':'+f===wahl);if(!A.length)return zeigPartie();const farben=[...new Set(A.map(a=>a[1]))],f=farben[Math.random()*farben.length|0],S=A.filter(a=>a[1]===f).map(a=>a[0]);SF.start();
