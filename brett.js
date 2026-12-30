@@ -58,7 +58,14 @@ const SF={w:null,tot:false,kette:Promise.resolve(),merk:new Map(),hg:null,
    SF.w.onmessage=e=>{const l=String(e.data);let m;if((m=l.match(/score (cp|mate) (-?\d+)/))&&!/bound/.test(l)){d=+(l.match(/ depth (\d+)/)?.[1]||0);v=m[1]==='cp'?+m[2]:(m[2]>0?3000-m[2]:-3000-m[2]);const p=l.match(/ pv (.+)/);if(p)pv=p[1].trim().split(' ');if(pv.length){const x={z:pv[0],v,pv,d};if(voll&&!(SF.merk.get(fen)?.d>=d)){SF.merk.set(fen,x);if(SF.merk.size>400)SF.merk.delete(SF.merk.keys().next().value)}o.live?.(x)}}else if(m=l.match(/^bestmove (\S+)/))fertig(m[1]==='(none)'?null:{z:m[1],v,pv,d})};
    SF.w.postMessage('setoption name Skill Level value '+(o.kraft??20));SF.w.postMessage('position fen '+fen);SF.w.postMessage('go depth '+(o.tiefe||12))})};return SF.kette=SF.kette.then(lauf,lauf)},
  // Rechnet Stellungen im Hintergrund vor. Jede echte Anfrage bricht das ab.
- vor(fens){if(SF.hg)SF.hg.lebt=false;const h=SF.hg={lebt:true};SF.stopp();fens.forEach(f=>{if(!(SF.merk.get(f)?.d>=16))SF.frag(f,{tiefe:18,zeit:3000,hinten:true,gilt:()=>h.lebt})})}};
+ vor(fens){if(SF.hg)SF.hg.lebt=false;const h=SF.hg={lebt:true};SF.stopp();fens.forEach(f=>{if(!(SF.merk.get(f)?.d>=16))SF.frag(f,{tiefe:18,zeit:3000,hinten:true,gilt:()=>h.lebt})})},
+ // Prüft eine ganze Partie in einem eigenen Worker, damit das Analysebrett daneben frei bleibt. je(i, Ergebnis) nach jeder Stellung.
+ async pruefe(fens,je,lebt){await SF.start();const w=SF.datei&&!SF.tot&&await SF.probier(SF.datei,30000);if(!w)return false;
+  try{for(let i=0;i<fens.length;i++){if(!lebt())return true;if(new Chess(fens[i]).game_over()){je(i,null);continue}const da=SF.merk.get(fens[i]);if(da?.d>=14){je(i,da);continue}
+   const r=await new Promise(ok=>{let x=null;const t=setTimeout(()=>ok(undefined),15000);w.onerror=()=>{clearTimeout(t);ok(undefined)};
+    w.onmessage=e=>{const l=String(e.data);const m=l.match(/score (cp|mate) (-?\d+)/),p=l.match(/ pv (.+)/);if(m&&p&&!/bound/.test(l)){const pv=p[1].trim().split(' ');x={z:pv[0],v:m[1]==='cp'?+m[2]:m[2]>0?3000-m[2]:-3000-m[2],pv,d:+(l.match(/ depth (\d+)/)?.[1]||0)}}else if(/^bestmove/.test(l)){clearTimeout(t);ok(x)}};
+    w.postMessage('position fen '+fens[i]);w.postMessage('go depth 14 movetime 700')});
+   if(r===undefined)return false;if(r&&!(SF.merk.get(fens[i])?.d>=r.d))SF.merk.set(fens[i],r);je(i,r)}return true}finally{w.terminate()}}};
 
 // Menschliche Züge: Maia-3 im Worker, wird erst bei Bedarf geladen
 const MAIA={w:null,p:0,tot:false,bereit:false,grund:'',merk:new Map(),wartet:new Map(),nr:0,horch:null,
