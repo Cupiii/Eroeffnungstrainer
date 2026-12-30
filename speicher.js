@@ -7,44 +7,54 @@ const ST={
  k:{},                                    // Karte -> [fällig (Tag), Abstand, Leichtigkeit, Erfolge, Fehler, Zeitstempel]
  p:{a:{'damengambit:w':1},elo:1,neu:1,kraft:1,t:0},// Einstellungen; a: Eröffnung:Farbe -> 1 (alle Systeme) oder Liste
  g:{},                                    // gelernte Systeme: id:Farbe -> Zeitstempel
- l:{}};                                   // Tagebuch: Tag -> Gerät -> [richtig, falsch]
+ l:{},                                    // Tagebuch: Tag -> Gerät -> [richtig, falsch]
+ m:{},                                    // gespielte Partien, siehe partien.js
+ f:{}};                                   // eigene Fehler als Aufgaben, siehe partien.js
+//                                   // Tagebuch: Tag -> Gerät -> [richtig, falsch]
 // Verlauf der eigenen Elo, ST.p.eh: [Zeitpunkt, Elo, 1 = Startwert oder von Hand gesetzt], ältester Eintrag zuerst, höchstens 300.
 // Für Partien von früher, als es den Verlauf noch nicht gab: rückwärts aus den gemerkten letzten Partien
-const eloAlt=p=>{if(p.me==null)return[];const R=(p.mh||[]).filter(g=>g.d!=null).sort((a,b)=>b.t-a.t),o=[];let e=p.me;for(const g of R){o.unshift([g.t,e]);e-=g.d}o.unshift([R.length?R.at(-1).t-1:Date.now(),e,1]);return o};
-const eloVerlauf=()=>ST.p.eh?.length?ST.p.eh:eloAlt(ST.p);
+const eloAlt=p=>{if(p.me==null)return[];const R=p.mh.filter(g=>g.d!=null).sort((a,b)=>b.t-a.t),o=[];let e=p.me;for(const g of R){o.unshift([g.t,e]);e-=g.d}o.unshift([R.length?R.at(-1).t-1:Date.now(),e,1]);return o};
+const eloVerlauf=()=>ST.p.eh?.length?ST.p.eh:eloAlt({me:ST.p.me,mh:partien()});
 const eloMisch=(a=[],b=[])=>[...new Map([...a,...b].map(x=>[x[0],x])).values()].sort((x,y)=>x[0]-y[0]).slice(-300);
 const SP={db:null,dirty:new Set(),
  dev:(()=>{try{let d=localStorage.getItem('et-geraet');if(!d){d='g'+Math.random().toString(36).slice(2,8);localStorage.setItem('et-geraet',d)}return d}catch(e){return'g'+Math.random().toString(36).slice(2,8)}})(),
  eimer:id=>'karten-'+parseInt(id.slice(-1),36)%16,
- lokal(){try{const s=JSON.parse(localStorage.getItem('et-stand')||'null');if(s){Object.assign(ST.k,s.k);if(s.p)Object.assign(ST.p,s.p);Object.assign(ST.g,s.g);Object.assign(ST.l,s.l)}}catch(e){}},
+ lokal(){try{const s=JSON.parse(localStorage.getItem('et-stand')||'null');if(s){Object.assign(ST.k,s.k);if(s.p)Object.assign(ST.p,s.p);Object.assign(ST.g,s.g);Object.assign(ST.l,s.l);Object.assign(ST.m,s.m);Object.assign(ST.f,s.f);SP.umzug(ST.p)}}catch(e){}},
+ // Früher lagen die letzten 5 Partien als p.mh im Profil
+ umzug(p){if(!p.mh)return false;for(const g of p.mh)if(!ST.m[g.t])ST.m[g.t]={...g};delete p.mh;SP.stutz();SP.dirty.add('partien');return true},
+ // Höchstens 50 Partien und 150 Aufgaben, die neuesten bleiben
+ stutz(){for(const[o,n]of[[ST.m,50],[ST.f,150]]){const K=Object.keys(o).sort((a,b)=>o[b].t-o[a].t||(a<b?-1:1));K.slice(n).forEach(i=>delete o[i])}},
+ partienPruefen(a){const z=Number.isFinite,zug=/^([a-h][1-8][a-h][1-8][qrbn]?( |$))+$/;return a.filter(x=>x&&z(x.t)&&z(x.elo)&&/^[wb]$/.test(x.f)&&[0,.5,1,null].includes(x.e)&&(x.d==null||z(x.d))&&typeof x.z==='string'&&zug.test(x.z)).map(({t,elo,f,e,d,z:y,a})=>{const g={t,elo,f,e,d:d??null,z:y};if(Array.isArray(a)&&a.every(v=>Array.isArray(v)&&v.length===6&&Number.isInteger(v[0])&&v[0]>0&&v[0]<=y.trim().split(' ').length&&[0,1,2].includes(v[1])&&z(v[2])&&z(v[3])&&zug.test(v[4])&&(v[5]===''||zug.test(v[5]))))g.a=a;return g})},
  sichern(d){try{localStorage.setItem('et-stand',JSON.stringify(ST))}catch(e){SP.voll=true}if(d)SP.dirty.add(d);clearTimeout(SP.t);SP.t=setTimeout(SP.flush,1500)},
  // Löschen: Der Zeitpunkt steht im Profil. Alles, was älter ist, verwirft jedes Gerät, sobald es davon erfährt.
- leeren(r){for(const c in ST.k)if(ST.k[c][5]<r)delete ST.k[c];for(const c in ST.g)if(ST.g[c]<r)delete ST.g[c];ST.l={}},
- loeschen(){const r=jetzt();setz({r});SP.leeren(r+1);for(let i=0;i<16;i++)SP.dirty.add('karten-'+i);SP.dirty.add('gelernt');SP.sichern('tagebuch');SP.flush()},
+ leeren(r){for(const c in ST.k)if(ST.k[c][5]<r)delete ST.k[c];for(const c in ST.g)if(ST.g[c]<r)delete ST.g[c];for(const c in ST.f)if(ST.f[c].t<r)delete ST.f[c];ST.l={}},
+ loeschen(){const r=jetzt();setz({r});SP.leeren(r+1);for(let i=0;i<16;i++)SP.dirty.add('karten-'+i);SP.dirty.add('gelernt');SP.dirty.add('fehler');SP.sichern('tagebuch');SP.flush()},
  // Übertragen: der ganze Stand als Text, zum Beispiel für ein anderes Gerät oder eine andere Adresse
  code:()=>'ET1'+JSON.stringify(ST),
  lies(t){let s;try{t=t.trim();if(!t.startsWith('ET1'))return false;s=JSON.parse(t.slice(3))}catch(e){return false}
-  const z=Number.isFinite,obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{},ab=(ST.p.r||0)+1,k={},g={},l={},a={};
-  for(const[i,c]of Object.entries(obj(s.k)))if(/^[ap][a-z0-9]+$/.test(i)&&Array.isArray(c)&&c.length===6&&c.every(z))k[i]=[...c.slice(0,5),Math.max(c[5],ab)];
+  const z=Number.isFinite,obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{},ab=(ST.p.r||0)+1,k={},g={},l={},a={},m={},fe={};
+  for(const[i,c]of Object.entries(obj(s.k)))if(/^[apf][a-z0-9]+$/.test(i)&&Array.isArray(c)&&c.length===6&&c.every(z))k[i]=[...c.slice(0,5),Math.max(c[5],ab)];
   for(const[i,t]of Object.entries(obj(s.g)))if(/^[a-z0-9-]+\/[a-z0-9-]+:[wb]$/.test(i)&&z(t))g[i]=Math.max(t,ab);
   for(const[d,v]of Object.entries(obj(s.l)))if(/^\d+$/.test(d))for(const[m,n]of Object.entries(obj(v)))if(/^[a-z0-9]+$/.test(m)&&Array.isArray(n)&&n.length===2&&n.every(z))(l[d]=l[d]||{})[m]=n;
   const q=obj(s.p);for(const[i,v]of Object.entries(obj(q.a)))if(/^[a-z0-9-]+:[wb]$/.test(i)&&(v===1||Array.isArray(v)&&v.length&&v.every(x=>/^[a-z0-9-]+\/[a-z0-9-]+$/.test(x))))a[i]=v;
-  const p={...ST.p,a:Object.keys(a).length?a:ST.p.a};for(const n of['elo','neu','kraft','auf','ani','me','mn','mg'])if(z(q[n]))p[n]=q[n];p.elo=Math.min(2,Math.max(0,p.elo|0));p.kraft=Math.min(3,Math.max(0,p.kraft|0));if(p.me!=null)p.me=Math.min(2600,Math.max(300,Math.round(p.me)));const mh=(Array.isArray(q.mh)?q.mh:[]).filter(x=>x&&z(x.t)&&z(x.elo)&&/^[wb]$/.test(x.f)&&[0,.5,1,null].includes(x.e)&&(x.d==null||z(x.d))&&typeof x.z==='string'&&/^([a-h][1-8][a-h][1-8][qrbn]?( |$))+$/.test(x.z)).map(({t,elo,f,e,d,z})=>({t,elo,f,e,d:d??null,z}));if(mh.length)p.mh=[...mh,...(ST.p.mh||[]).filter(a=>!mh.some(b=>b.t===a.t))].sort((a,b)=>b.t-a.t).slice(0,5);if(p.mg&&!(p.mg>=300&&p.mg<=2600))p.mg=0;p.vor=Math.max(ST.p.vor||0,z(q.vor)?q.vor:0);
+  const p={...ST.p,a:Object.keys(a).length?a:ST.p.a};for(const n of['elo','neu','kraft','auf','ani','me','mn','mg'])if(z(q[n]))p[n]=q[n];p.elo=Math.min(2,Math.max(0,p.elo|0));p.kraft=Math.min(3,Math.max(0,p.kraft|0));if(p.me!=null)p.me=Math.min(2600,Math.max(300,Math.round(p.me)));delete p.mh;const mh=SP.partienPruefen([...(Array.isArray(q.mh)?q.mh:[]),...Object.values(obj(s.m))]);if(p.mg&&!(p.mg>=300&&p.mg<=2600))p.mg=0;p.vor=Math.max(ST.p.vor||0,z(q.vor)?q.vor:0);
   if(z(q.me)){const eh=(Array.isArray(q.eh)?q.eh:[]).filter(x=>Array.isArray(x)&&z(x[0])&&z(x[1])&&x[1]>=300&&x[1]<=2600).map(x=>x[2]?[x[0],x[1],1]:[x[0],x[1]]);p.eh=eh.length?eloMisch(eh):eloAlt({me:p.me,mh})}
-  ST.p=p;SP.nimm('karten-0',{k});SP.nimm('gelernt',{g});SP.nimm('tagebuch',{l,r:ST.p.r||0});for(let i=0;i<16;i++)SP.dirty.add('karten-'+i);SP.dirty.add('gelernt');SP.dirty.add('tagebuch');setz({});return Object.keys(k).length},
+  ST.p=p;SP.nimm('karten-0',{k});for(const x of mh)m[x.t]=x;const zg=/^([a-h][1-8][a-h][1-8][qrbn]?( |$))+$/;for(const[i,x]of Object.entries(obj(s.f)))if(/^f[a-z0-9]+$/.test(i)&&x&&z(x.t)&&z(x.p)&&z(x.e)&&[0,1].includes(x.s)&&Array.isArray(x.v)&&x.v.length===2&&x.v.every(z)&&[x.z,x.u,x.b].every(y=>typeof y==='string'&&zg.test(y))&&(x.r===''||zg.test(x.r)))fe[i]={t:Math.max(x.t,ab),p:x.p,e:x.e,z:x.z,u:x.u,s:x.s,v:x.v,b:x.b,r:x.r,...(x.x?{x:1}:{})};SP.nimm('partien',{m});SP.nimm('fehler',{f:fe,r:ST.p.r||0});SP.dirty.add('partien');SP.dirty.add('fehler');SP.nimm('gelernt',{g});SP.nimm('tagebuch',{l,r:ST.p.r||0});for(let i=0;i<16;i++)SP.dirty.add('karten-'+i);SP.dirty.add('gelernt');SP.dirty.add('tagebuch');setz({});return Object.keys(k).length},
  nimm(id,d){let neu=false;if(!d)return neu;
   if(id.startsWith('karten-'))for(const c in d.k||{}){const a=ST.k[c],b=d.k[c];if(b[5]<(ST.p.r||0)){SP.dirty.add(id);continue}if(!a||b[5]>a[5]){ST.k[c]=[...b];neu=true}else if(a[5]>b[5])SP.dirty.add(id)}
-  if(id==='profil'&&d.p){const v0=ST.p.vor||0,v1=d.p.vor||0,vm=Math.max(v0,v1),alt=ST.p.r||0,r=Math.max(alt,d.p.r||0);const ea=ST.p.eh,eb=d.p.eh;if(d.p.t>ST.p.t){ST.p=JSON.parse(JSON.stringify(d.p));neu=true}if(ea||eb){const m=eloMisch(ea,eb);if(m.length>(ea?.length||0))neu=true;if(m.length>(eb?.length||0))SP.dirty.add('profil');ST.p.eh=JSON.parse(JSON.stringify(m))}if(vm){ST.p.vor=vm;if(vm>v0)neu=true;if(v1<vm)SP.dirty.add('profil')}if(r){ST.p.r=r;if((d.p.r||0)<r)SP.dirty.add('profil');if(r>alt){SP.leeren(r);neu=true}}}
+  if(id==='profil'&&d.p){const v0=ST.p.vor||0,v1=d.p.vor||0,vm=Math.max(v0,v1),alt=ST.p.r||0,r=Math.max(alt,d.p.r||0);const dp=JSON.parse(JSON.stringify(d.p));if(SP.umzug(dp)){neu=true;SP.dirty.add('profil')}const ea=ST.p.eh,eb=dp.eh;if(d.p.t>ST.p.t){ST.p=dp;neu=true}if(ea||eb){const m=eloMisch(ea,eb);if(m.length>(ea?.length||0))neu=true;if(m.length>(eb?.length||0))SP.dirty.add('profil');ST.p.eh=JSON.parse(JSON.stringify(m))}if(vm){ST.p.vor=vm;if(vm>v0)neu=true;if(v1<vm)SP.dirty.add('profil')}if(r){ST.p.r=r;if((d.p.r||0)<r)SP.dirty.add('profil');if(r>alt){SP.leeren(r);neu=true}}}
   if(id==='gelernt')for(const c in d.g||{})if(d.g[c]<(ST.p.r||0))SP.dirty.add(id);else if(!ST.g[c]||ST.g[c]<d.g[c]){ST.g[c]=d.g[c];neu=true}
   if(id==='tagebuch'&&(d.r||0)<(ST.p.r||0))SP.dirty.add(id);else if(id==='tagebuch')for(const t in d.l||{})for(const g in d.l[t]){const a=(ST.l[t]=ST.l[t]||{})[g];if(!a||a[0]+a[1]<d.l[t][g][0]+d.l[t][g][1]){ST.l[t][g]=[...d.l[t][g]];neu=true}}
+  if(id==='partien'){for(const t in d.m||{}){const a=ST.m[t],b=d.m[t];if(!a||b.a&&!a.a){ST.m[t]=JSON.parse(JSON.stringify(b));neu=true}}SP.stutz();if(Object.keys(ST.m).some(t=>!d.m?.[t]||ST.m[t].a&&!d.m[t].a))SP.dirty.add(id)}
+  if(id==='fehler'){const r=ST.p.r||0;for(const i in d.f||{}){const a=ST.f[i],b=d.f[i];if(b.t<r)continue;if(!a||b.x&&!a.x){ST.f[i]=JSON.parse(JSON.stringify(b));neu=true}}SP.stutz();if((d.r||0)<r||Object.keys(ST.f).some(i=>!d.f?.[i]||ST.f[i].x&&!d.f[i].x))SP.dirty.add(id)}
   return neu},
- inhalt(id){if(id==='profil')return{p:ST.p};if(id==='gelernt')return{g:ST.g};if(id==='tagebuch')return{l:ST.l,r:ST.p.r||0};const k={};for(const c in ST.k)if(SP.eimer(c)===id)k[c]=ST.k[c];return{k}},
+ inhalt(id){if(id==='profil')return{p:ST.p};if(id==='gelernt')return{g:ST.g};if(id==='tagebuch')return{l:ST.l,r:ST.p.r||0};if(id==='partien')return{m:ST.m};if(id==='fehler')return{f:ST.f,r:ST.p.r||0};const k={};for(const c in ST.k)if(SP.eimer(c)===id)k[c]=ST.k[c];return{k}},
  async flush(){if(!SP.db||SP.laeuft)return;SP.laeuft=true;try{while(SP.dirty.size){const id=[...SP.dirty][0];SP.dirty.delete(id);try{await SP.db.doc(SP.weg+'/'+id).set(JSON.parse(JSON.stringify(SP.inhalt(id))))}catch(e){SP.dirty.add(id);throw e}}SP.sag('Fortschritt gespeichert, auf allen deinen Geräten')}catch(e){SP.sag('Speichern im Konto klappt gerade nicht. Der Stand liegt auf diesem Gerät.');clearTimeout(SP.t);SP.t=setTimeout(SP.flush,30000)}SP.laeuft=false},
  sag(t){$('#sync').textContent=t},
  async start(neu){SP.lokal();SP.sag(SP.voll?'Fortschritt kann hier nicht gespeichert werden':'Fortschritt liegt auf diesem Gerät');
   try{const[u,db]=await Promise.all([window.claude?.use?.('user'),window.claude?.use?.('db')]);const id=u&&db&&await u.id();if(!id)return;SP.weg='data/users/'+id;
    db.collection(SP.weg).onSnapshot(s=>{let n=false;const da=new Set();[...s.docs].sort((a,b)=>(b.id==='profil')-(a.id==='profil')).forEach(d=>{da.add(d.id);n=SP.nimm(d.id,d.data())||n});if(s.metadata?.fromCache)return;
-    if(!SP.db){SP.db=db;for(const c in ST.k)if(!da.has(SP.eimer(c)))SP.dirty.add(SP.eimer(c));if(ST.p.t&&!da.has('profil'))SP.dirty.add('profil');if(Object.keys(ST.g).length&&!da.has('gelernt'))SP.dirty.add('gelernt');if(Object.keys(ST.l).length&&!da.has('tagebuch'))SP.dirty.add('tagebuch');SP.sag('Fortschritt gespeichert, auf allen deinen Geräten')}
+    if(!SP.db){SP.db=db;for(const c in ST.k)if(!da.has(SP.eimer(c)))SP.dirty.add(SP.eimer(c));if(ST.p.t&&!da.has('profil'))SP.dirty.add('profil');if(Object.keys(ST.g).length&&!da.has('gelernt'))SP.dirty.add('gelernt');if(Object.keys(ST.l).length&&!da.has('tagebuch'))SP.dirty.add('tagebuch');if(Object.keys(ST.m).length&&!da.has('partien'))SP.dirty.add('partien');if(Object.keys(ST.f).length&&!da.has('fehler'))SP.dirty.add('fehler');SP.sag('Fortschritt gespeichert, auf allen deinen Geräten')}
     if(n){try{localStorage.setItem('et-stand',JSON.stringify(ST))}catch(e){}neu()}if(SP.dirty.size)SP.flush()},()=>SP.sag('Fortschritt liegt auf diesem Gerät'))}catch(e){}}};
 addEventListener('visibilitychange',()=>{if(document.hidden)SP.flush()});
 
