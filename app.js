@@ -221,6 +221,8 @@ async function computer(l,c,f,ms,g){const wer=g?'Maia':'Der Computer';let gibAuf
  function spiel(u){const m=zieh(c,u);ms.push([u,deSan(m.san),'',m.san]);B.zeig(c.fen(),u);notation(ms,ms.length)}}
 
 // ---------- Letzte Partien gegen Maia und ihre Analyse ----------
+// Analysebrett für ganze Partien: Knöpfe, Bewertung und Kurve (.fix) bleiben beim Scrollen oben stehen
+const ANA_PARTIE=(()=>{const d=document.createElement('div');d.innerHTML=ANA;const A=d.firstChild,f=document.createElement('div'),r=A.querySelector('.r'),b=r.querySelector('[data-an="0"]');b.textContent='Anfang';b.title='Zur Grundstellung';r.querySelector('[data-an="w"]').remove();A.classList.add('partie');f.className='fix';A.prepend(f);f.append(r,A.querySelector('.wert'));f.insertAdjacentHTML('beforeend','<div id="kurve"></div>');return A.outerHTML})();
 // ST.p.mh: höchstens 5 Partien, neueste zuerst: t Zeitpunkt, elo von Maia, f eigene Farbe, e Ergebnis (null = abgebrochen), d Änderung der eigenen Elo, z Züge
 function merke(g,f,ms,e,d){const p={t:Date.now(),elo:g.elo,f,e,d,z:ms.map(m=>m[0]).join(' ')};setz({mh:[p,...(ST.p.mh||[])].slice(0,5)});return p}
 const ausgang=p=>p.e==null?'Abgebrochen':p.e===1?'Gewonnen':p.e===0?'Verloren':'Remis';
@@ -245,7 +247,7 @@ const GUETE=[[15,'??','Patzer','Patzer','q3'],[10,'?','Fehler','Fehler','q2'],[5
 async function analyse(p,coach){const l=neu();spielfeld(true);nav('partie');scrollTo(0,0);B.seite(p.f);$('#zug').innerHTML='';
  const c=new Chess(),H=[{fen:c.fen(),last:null}];for(const u of p.z.split(' ')){const m=zieh(c,u);if(!m)break;H.push({fen:c.fen(),last:u,san:m.san})}
  const N=H.length-1,W=Array(N+1).fill(null),E=Array(N+1).fill(null),G=Array(N+1).fill(null),amZug=j=>H[j].fen.split(' ')[1],wer=j=>amZug(j-1)===p.f?'Du':'Maia';let fertig=0,akt=0,haupt=true,tot=false;
- tafel(`<div><p class="m s">${partieText(p)}</p><h2>${ausgang(p)} gegen Maia ${p.elo}</h2></div>${ANA.replace('>Aufgabe<','>Anfang<').replace('Zur Ausgangsstellung der Aufgabe','Zur Grundstellung').replace('<button class="k" data-an="w">Weg</button>','')}<p id="ank" class="sag"></p><div id="kurve"></div><div id="bilanz"></div><div id="zuege"></div><section id="coach" aria-live="off" hidden></section><div class="r"><button class="k an" data-w="fehler" disabled>Nächster Fehler</button><button class="k an" data-w="coach">KI-Coach</button><button class="k" data-w="aus">Zurück</button></div>`);
+ tafel(`<div><p class="m s">${partieText(p)}</p><h2>${ausgang(p)} gegen Maia ${p.elo}</h2></div>${ANA_PARTIE}<p id="ank" class="sag"></p><div id="bilanz"></div><div id="zuege"></div><section id="coach" aria-live="off" hidden></section><div class="r"><button class="k an" data-w="fehler" disabled>Nächster Fehler</button><button class="k an" data-w="coach">KI-Coach</button><button class="k" data-w="aus">Zurück</button></div>`);
  const kommentar=()=>{const j=akt,k=$('#ank');if(!k)return;if(!haupt){k.textContent='Du probierst eine eigene Variante. Tippe auf einen Zug der Partie, um zurückzukehren.';return}
   if(!j){k.textContent='Grundstellung. Gehe mit › durch die Partie.';return}
   const n=`<b>${nr(H[j-1].fen,H[j].san)}</b>`,q=G[j],b=E[j-1];if(W[j]==null||W[j-1]==null){k.innerHTML=`${n} ${tot?'wurde nicht geprüft.':'wird noch geprüft.'}`;return}
