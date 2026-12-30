@@ -137,11 +137,12 @@ function probiere(l,weg,x,o={}){weg=[...weg];let kino=null,i=o.i??weg.length-1,l
   const v=i&&SF.merk.get(weg[i-1].fen);if(v&&v.z===weg[i].last&&v.pv.length>1&&!(SF.merk.get(fen)?.d>=v.d-1))SF.merk.set(fen,{z:v.pv[1],v:-v.v,pv:v.pv.slice(1),d:v.d-1});
   const schon=SF.merk.get(fen);if(schon)zeige(schon);if(schon?.d>=25)return;
   SF.frag(fen,{tiefe:25,zeit:120000,gilt,live:zeige}).then(r=>{if(!gilt())return;if(r)zeige(r);else if(SF.tot){$('#anw').textContent='–';$('#anl').textContent='Stockfish lässt sich auf diesem Gerät nicht starten. Ziehen kannst du trotzdem.'}})}
- function geh(j){if(kino){const k=kino;kino=null;k.stopp()}i=Math.max(0,Math.min(weg.length-1,j));if(o.haupt&&weg[i]===o.haupt[i])weg=[...o.haupt];B.zeig(weg[i].fen,weg[i].last);notiz();knoepfe();rechne();menschen();if(!pfeilAn)pfeil()}
+ // leicht: nur Brett und Texte, ohne Rechnen, solange in der Kurve gezogen wird
+ function geh(j,leicht){if(kino){const k=kino;kino=null;k.stopp()}i=Math.max(0,Math.min(weg.length-1,j));if(o.haupt&&weg[i]===o.haupt[i])weg=[...o.haupt];B.zeig(weg[i].fen,weg[i].last);notiz();knoepfe();if(leicht){mal++;best=mensch=null;return SF.stopp()}rechne();menschen();if(!pfeilAn)pfeil()}
  async function ziehen(){while(an()){const u=await gilt(l,B.zug());if(!an())return;const c=new Chess(weg[i].fen),m=zieh(c,u);if(!m)continue;
    // Gleicher Zug wie in der Folge: einfach weitergehen, sonst neuer Weg ab hier
    if(weg[i+1]?.fen!==c.fen())weg=[...weg.slice(0,i+1),{fen:c.fen(),last:u,san:m.san}];geh(i+1)}}
- return{haupt(j){weg=[...o.haupt];geh(j)},los(){notiz();knoepfe();rechne();taste=d=>an()&&geh(i+d);$('#zug').onclick=e=>{const b=e.target.closest('[data-i]');if(b&&an())geh(+b.dataset.i)};
+ return{haupt(j,leicht){weg=[...o.haupt];geh(j,leicht)},los(){notiz();knoepfe();rechne();taste=d=>an()&&geh(i+d);$('#zug').onclick=e=>{const b=e.target.closest('[data-i]');if(b&&an())geh(+b.dataset.i)};
    $('#ana').onclick=e=>{const w=e.target.closest('[data-an]')?.dataset.an;if(!w||!an())return;if(w==='neu'){MAIA.nochmal();return menschen()}if(w==='w'){if(kino)return geh(i);const f=B.frei,k=kino=film(l,x,ani()||400);B.frei=null;k.p.then(()=>{if(!an())return;B.frei=f;if(kino===k){kino=null;geh(i)}});return}if(w==='p'){pfeilAn=!pfeilAn;knoepfe();pfeil();menschen()}else geh(w==='0'?0:w==='-'?i-1:i+1)};ziehen()},
   ende(){lebt=false;kino?.stopp();mal++;B.frei=null;taste=null;$('#zug').onclick=null;SF.hg=null;SF.stopp()}}}
 
@@ -250,8 +251,14 @@ async function analyse(p,coach){const l=neu();spielfeld(true);nav('partie');scro
  const coachStand=()=>{if(will&&!tot&&fertig<=N)$('#coach').innerHTML=`<h2>KI-Coach</h2><p>Stockfish prüft zuerst die Partie: ${fertig} von ${N+1} Stellungen. Danach antwortet der Coach.</p>`};
  const coachen=()=>{$('#coach').hidden=false;if(tot||fertig>N){will=false;COACH.frag(D,lebt)}else{will=true;coachStand()}};
  B.zeig(H[0].fen);const aus=probiere(l,H,null,{haupt:H,i:0,notiz:variante});aus.los();bilanz();{const alt=COACH.alle()[p.t];if(alt)COACH.zeig(D,alt);if(coach){if(!alt)coachen();hin()}}
+ // Kurve: Tippen springt, waagerechtes Ziehen verschiebt den grünen Balken. Senkrecht wischen scrollt weiter die Seite.
+ const kv=$('#kurve'),zug={x:null,an:false,war:false},stelle=e=>{const r=kv.getBoundingClientRect();return Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*N)};
+ kv.onpointerdown=e=>{if(e.button||!e.isPrimary)return;zug.x=e.clientX;zug.an=zug.war=false;try{kv.setPointerCapture(e.pointerId)}catch(f){}};
+ kv.onpointermove=e=>{if(zug.x==null||l!==lauf)return;if(!zug.an){if(Math.abs(e.clientX-zug.x)<4)return;zug.an=zug.war=true;kv.classList.add('zieht')}
+  const j=stelle(e);if(j===akt&&haupt)return;aus.haupt(j,true);if(W[j]!=null){$('#anw').textContent=Math.abs(W[j])===3000?'Matt':wertText(W[j]);$('#anb').style.width=Math.max(3,Math.min(97,100/(1+Math.exp(-W[j]/250))))+'%'}$('#anl').textContent=''};
+ kv.onpointerup=kv.onpointercancel=()=>{const an=zug.an;zug.x=null;zug.an=false;kv.classList.remove('zieht');if(an&&l===lauf)aus.haupt(akt)};
  T.onclick=e=>{const j=e.target.closest('[data-j]')?.dataset.j,w=e.target.closest('[data-w]')?.dataset.w,k=e.target.closest('#kurve');if(l!==lauf)return;
-  if(j){aus.haupt(+j);if(e.target.closest('#coach')&&innerWidth<=820)$('#bw').scrollIntoView({block:'start',behavior:'smooth'});return}if(k){const r=k.getBoundingClientRect();return aus.haupt(Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*N))}
+  if(j){aus.haupt(+j);if(e.target.closest('#coach')&&innerWidth<=820)$('#bw').scrollIntoView({block:'start',behavior:'smooth'});return}if(k){if(!zug.war)aus.haupt(stelle(e));return}
   if(w==='fehler'){const F=G.map((g,j)=>g&&wer(j)==='Du'?j:0).filter(Boolean);if(F.length)aus.haupt(F.find(j=>j>akt)||F[0])}
   if(w==='coach'){if($('#coach').hidden)coachen();hin()}if(w==='coachneu')coachen();if(w==='coachkopie')COACH.kopiere(D);if(w==='coachfrage')COACH.kopie(D);
   if(w==='aus'){aus.ende();zeigPartie()}};
