@@ -115,10 +115,14 @@ const wegKnoepfe=()=>`<button class="k" data-w="weg">${ani()?'Nochmal zeigen':'W
 // weg: Stellungen ab der Aufgabe [{fen,last,san}]. Man darf für beide Seiten ziehen und vor- und zurückgehen.
 const ANA=`<div id="ana" aria-live="off"><div class="r"><button class="k" data-an="0" title="Zur Ausgangsstellung der Aufgabe">Aufgabe</button><button class="k" data-an="-" aria-label="Einen Zug zurück">‹</button><button class="k" data-an="+" aria-label="Einen Zug vor">›</button><button class="k" data-an="p" aria-pressed="false">Bester Zug</button><button class="k" data-an="w">Weg</button></div><div id="leg" hidden></div><div class="wert"><strong id="anw">…</strong><div class="waage" role="img" aria-label="Bewertung"><i id="anb"></i></div></div><p class="s" id="anl">Stockfish rechnet …</p></div>`;
 const wertText=v=>Math.abs(v)<5?'0,0':Math.abs(v)>=2900?`${v>0?'+':'−'}M${3000-Math.abs(v)}`:`${v>0?'+':v<0?'−':''}${(Math.abs(v)/100).toFixed(1).replace('.',',')}`;
-// o: für ganze Partien {haupt: Stellungen der Partie, i: Start, notiz(weg,i)}
+// o: für ganze Partien {haupt: Stellungen der Partie, i: Start, notiz(weg,i), ich: eigene Farbe, dann mit Drohungen}
 function probiere(l,weg,x,o={}){weg=[...weg];let kino=null,i=o.i??weg.length-1,lebt=true,mal=0,pfeilAn=false,best=null;const an=()=>lebt&&l===lauf;
  const notiz=()=>{if(o.notiz)return o.notiz(weg,i);$('#zug').innerHTML=`<button data-i="0" class="${i?'':'an'}">Aufgabe</button>`+weg.slice(1).map((w,j)=>`<button data-i="${j+1}" class="${j+1===i?'an':''}">${nr(weg[j].fen,w.san,j===0)}</button>`).join('')};
- const knoepfe=()=>{const A=$('#ana');if(!A)return;A.querySelector('[data-an="0"]').disabled=A.querySelector('[data-an="-"]').disabled=!i;A.querySelector('[data-an="+"]').disabled=i===weg.length-1;const p=A.querySelector('[data-an="p"]');p.classList.toggle('an',pfeilAn);p.setAttribute('aria-pressed',pfeilAn)};
+ const knoepfe=()=>{const A=$('#ana');if(!A)return;A.querySelector('[data-an="0"]').disabled=A.querySelector('[data-an="-"]').disabled=!i;A.querySelector('[data-an="+"]').disabled=i===weg.length-1;const p=A.querySelector('[data-an="p"]');p.classList.toggle('an',pfeilAn);p.setAttribute('aria-pressed',pfeilAn);const d=A.querySelector('[data-an="d"]');if(d){d.classList.toggle('an',drohAn());d.setAttribute('aria-pressed',drohAn())}};
+ // Drohungen: dran = Seite am Zug, frei = die andere Seite, wenn der Gegner aussetzen würde. undefined = noch nicht gerechnet
+ const drohAn=()=>!!o.ich&&ST.p.droh!==0;let dr={};
+ const drohZeig=()=>{const k=$('#dr');if(!k)return;const c=new Chess(weg[i].fen);k.hidden=!drohAn()||c.game_over();if(k.hidden)return B.droh();const ich=c.turn()===o.ich,X=ich?{ich:dr.dran,er:dr.frei}:{ich:dr.frei,er:dr.dran};
+  k.innerHTML=DROH.zeile(X.ich,'ich',ich)+DROH.zeile(X.er,'er',!ich);B.droh(['ich','er'].filter(w=>X[w]).map(w=>({...X[w],farbe:DROH.FARBE[w]})))};
  let mensch=null;
  // Pfeile: Stockfish und die wahrscheinlichsten Züge bei Elo 1000, 1500, 2000. Gleiche Züge liegen nebeneinander.
  const pfeil=()=>{const L=$('#leg');if(!L)return;L.hidden=!pfeilAn;if(!pfeilAn||kino)return B.pfeil();
@@ -129,21 +133,23 @@ function probiere(l,weg,x,o={}){weg=[...weg];let kino=null,i=o.i??weg.length-1,l
  const menschen=()=>{mensch=null;if(!pfeilAn)return;const fen=weg[i].fen;MAIA.horch=()=>{if(an()&&!mensch)pfeil()};mensch=MAIA.merk.get(fen)||null;pfeil();if(!mensch)MAIA.frag(fen).then(r=>{if(an()&&pfeilAn&&weg[i].fen===fen&&r){mensch=r;pfeil()}})};
  function rechne(){const m=++mal,{fen}=weg[i],c=new Chess(fen),s=c.turn()==='w'?1:-1;best=null;SF.stopp();
   const balken=v=>{$('#anw').textContent=wertText(v);$('#anb').style.width=Math.max(3,Math.min(97,100/(1+Math.exp(-v/250))))+'%'};
-  if(c.game_over()){$('#anl').textContent=c.in_checkmate()?`Matt. ${FA[anders(c.turn())]} hat gewonnen.`:'Remis.';if(c.in_checkmate()){$('#anw').textContent='Matt';$('#anb').style.width=s<0?'100%':'0%'}else balken(0);return}
-  $('#anl').textContent='Stockfish rechnet …';const gilt=()=>an()&&m===mal;
-  const zeige=r=>{if(!gilt()||r.d<6||r.d<tiefste)return;tiefste=r.d;balken(s*r.v);$('#anl').textContent=`${folge(fen,r.pv.slice(0,5))} · Tiefe ${r.d}`;if(best!==r.z){best=r.z;if(pfeilAn)pfeil()}};
+  if(c.game_over()){if(o.ich)drohZeig();$('#anl').textContent=c.in_checkmate()?`Matt. ${FA[anders(c.turn())]} hat gewonnen.`:'Remis.';if(c.in_checkmate()){$('#anw').textContent='Matt';$('#anb').style.width=s<0?'100%':'0%'}else balken(0);return}
+  $('#anl').textContent='Stockfish rechnet …';const gilt=()=>an()&&m===mal;dr={};
+  if(drohAn()){drohZeig();const f=DROH.pass(fen);if(!f){dr.frei=null;drohZeig()}else{const da=SF.merk.get(f),nimm=r=>{if(!gilt())return;dr.frei=DROH.lies(f,r);drohZeig()};if(da?.d>=DROH.TIEFE)nimm(da);else SF.frag(f,{tiefe:DROH.TIEFE,zeit:2000,gilt}).then(nimm)}}
+  const zeige=r=>{if(!gilt()||r.d<6||r.d<tiefste)return;tiefste=r.d;balken(s*r.v);$('#anl').textContent=`${folge(fen,r.pv.slice(0,5))} · Tiefe ${r.d}`;if(best!==r.z){best=r.z;if(pfeilAn)pfeil()}
+   if(drohAn()&&dr.dran===undefined&&(r.d>=DROH.TIEFE&&(r.pv.length>3||Math.abs(r.v)>=2900)||r.d>=16)){dr.dran=DROH.lies(fen,r,weg[i].last);drohZeig()}};
   let tiefste=0;
   // War es der beste Zug, gilt die Bewertung der Stellung davor weiter, bis tiefer gerechnet ist
   const v=i&&SF.merk.get(weg[i-1].fen);if(v&&v.z===weg[i].last&&v.pv.length>1&&!(SF.merk.get(fen)?.d>=v.d-1))SF.merk.set(fen,{z:v.pv[1],v:-v.v,pv:v.pv.slice(1),d:v.d-1});
   const schon=SF.merk.get(fen);if(schon)zeige(schon);if(schon?.d>=25)return;
   SF.frag(fen,{tiefe:25,zeit:120000,gilt,live:zeige}).then(r=>{if(!gilt())return;if(r)zeige(r);else if(SF.tot){$('#anw').textContent='–';$('#anl').textContent='Stockfish lässt sich auf diesem Gerät nicht starten. Ziehen kannst du trotzdem.'}})}
  // leicht: nur Brett und Texte, ohne Rechnen, solange in der Kurve gezogen wird
- function geh(j,leicht){if(kino){const k=kino;kino=null;k.stopp()}i=Math.max(0,Math.min(weg.length-1,j));if(o.haupt&&weg[i]===o.haupt[i])weg=[...o.haupt];B.zeig(weg[i].fen,weg[i].last);notiz();knoepfe();if(leicht){mal++;best=mensch=null;return SF.stopp()}rechne();menschen();if(!pfeilAn)pfeil()}
+ function geh(j,leicht){if(kino){const k=kino;kino=null;k.stopp()}i=Math.max(0,Math.min(weg.length-1,j));if(o.haupt&&weg[i]===o.haupt[i])weg=[...o.haupt];B.zeig(weg[i].fen,weg[i].last);notiz();knoepfe();if(leicht){mal++;best=mensch=null;const k=$('#dr');if(k)k.innerHTML='<span>&nbsp;</span><span>&nbsp;</span>';return SF.stopp()}rechne();menschen();if(!pfeilAn)pfeil()}
  async function ziehen(){while(an()){const u=await gilt(l,B.zug());if(!an())return;const c=new Chess(weg[i].fen),m=zieh(c,u);if(!m)continue;
    // Gleicher Zug wie in der Folge: einfach weitergehen, sonst neuer Weg ab hier
    if(weg[i+1]?.fen!==c.fen())weg=[...weg.slice(0,i+1),{fen:c.fen(),last:u,san:m.san}];geh(i+1)}}
  return{haupt(j,leicht){weg=[...o.haupt];geh(j,leicht)},los(){notiz();knoepfe();rechne();taste=d=>an()&&geh(i+d);$('#zug').onclick=e=>{const b=e.target.closest('[data-i]');if(b&&an())geh(+b.dataset.i)};
-   $('#ana').onclick=e=>{const w=e.target.closest('[data-an]')?.dataset.an;if(!w||!an())return;if(w==='neu'){MAIA.nochmal();return menschen()}if(w==='w'){if(kino)return geh(i);const f=B.frei,k=kino=film(l,x,ani()||400);B.frei=null;k.p.then(()=>{if(!an())return;B.frei=f;if(kino===k){kino=null;geh(i)}});return}if(w==='p'){pfeilAn=!pfeilAn;knoepfe();pfeil();menschen()}else geh(w==='0'?0:w==='-'?i-1:i+1)};ziehen()},
+   $('#ana').onclick=e=>{const w=e.target.closest('[data-an]')?.dataset.an;if(!w||!an())return;if(w==='neu'){MAIA.nochmal();return menschen()}if(w==='w'){if(kino)return geh(i);const f=B.frei,k=kino=film(l,x,ani()||400);B.frei=null;k.p.then(()=>{if(!an())return;B.frei=f;if(kino===k){kino=null;geh(i)}});return}if(w==='p'){pfeilAn=!pfeilAn;knoepfe();pfeil();menschen()}else if(w==='d'){setz({droh:drohAn()?0:1});knoepfe();drohZeig();rechne()}else geh(w==='0'?0:w==='-'?i-1:i+1)};ziehen()},
   ende(){lebt=false;kino?.stopp();mal++;B.frei=null;taste=null;$('#zug').onclick=null;SF.hg=null;SF.stopp()}}}
 
 // ---------- Aufgaben ----------
@@ -231,7 +237,7 @@ async function computer(l,c,f,ms,g){ernst=l;const wer=g?'Maia':'Der Computer',ab
 
 // ---------- Letzte Partien gegen Maia und ihre Analyse ----------
 // Analysebrett für ganze Partien: Knöpfe, Bewertung und Kurve (.fix) bleiben beim Scrollen oben stehen
-const ANA_PARTIE=(()=>{const d=document.createElement('div');d.innerHTML=ANA;const A=d.firstChild,f=document.createElement('div'),r=A.querySelector('.r'),b=r.querySelector('[data-an="0"]');b.textContent='Anfang';b.title='Zur Grundstellung';r.querySelector('[data-an="w"]').remove();A.classList.add('partie');f.className='fix';A.prepend(f);f.append(r,A.querySelector('.wert'));f.insertAdjacentHTML('beforeend','<div id="kurve"></div>');return A.outerHTML})();
+const ANA_PARTIE=(()=>{const d=document.createElement('div');d.innerHTML=ANA;const A=d.firstChild,f=document.createElement('div'),r=A.querySelector('.r'),b=r.querySelector('[data-an="0"]');b.textContent='«';b.title='Zur Grundstellung';b.setAttribute('aria-label','Zur Grundstellung');r.querySelector('[data-an="w"]').remove();r.insertAdjacentHTML('beforeend','<button class="k" data-an="d" aria-pressed="false">Drohung</button>');A.classList.add('partie');f.className='fix';A.prepend(f);f.append(r,A.querySelector('.wert'));f.insertAdjacentHTML('beforeend','<div id="kurve"></div>');return A.outerHTML})();
 // Partien liegen in ST.m, siehe partien.js
 function merkeQ(p,g,e){const q=ST.m[p.t],n=[g,e];p.q=n;if(!q||JSON.stringify(q.q)===JSON.stringify(n))return;q.q=n;SP.sichern('partien')}
 function merke(g,f,ms,e,d){const p={t:Date.now(),elo:g.elo,f,e,d,z:ms.map(m=>m[0]).join(' '),...(g.ab?{s:g.ab}:{})};ST.m[p.t]=p;SP.stutz();SP.sichern('partien');return p}
@@ -272,14 +278,14 @@ async function analyse(p,coach,start){const l=ernst=neu();spielfeld(true);nav('p
  const bilanz=()=>{const b=$('#bilanz');if(!b)return;const z=s=>GUETE.map(q=>{const n=G.filter((g,j)=>g===q&&wer(j)===s).length;return zahl(n,q[2],q[3])}).join(', ');
   b.innerHTML=tot?'<p>Stockfish konnte die Partie auf diesem Gerät nicht ganz prüfen. Durchgehen kannst du sie trotzdem.</p>':fertig<=N?`<p>Partie wird geprüft: ${fertig} von ${N+1} Stellungen</p>`:`${aw?auswertungHtml(D,aw,eloSatz):`<p><b>Du:</b> ${z('Du')}</p><p><b>Maia:</b> ${z('Maia')}</p>`}${fehlerAlle().some(i=>ST.f[i].p===p.t)?'<p class="m s">Deine gröbsten Patzer stehen unter „Partie“ als Aufgaben bereit.</p>':''}`;
   const f=T.querySelector('[data-w=fehler]');if(f)f.disabled=!G.some((g,j)=>g&&wer(j)==='Du')};
- const variante=(weg,i)=>{haupt=weg[i]===H[i];hier=[weg,i];if(haupt)akt=i;const ab=weg.findIndex((w,j)=>w!==H[j]);$('#zug').innerHTML=ab<0?'':`<span>Variante:</span>`+weg.slice(ab).map((w,j)=>`<button data-i="${ab+j}" class="${ab+j===i?'an':''}">${nr(weg[ab+j-1].fen,w.san,j===0)}</button>`).join('');kommentar();kurve();liste()};
+ const variante=(weg,i)=>{haupt=weg[i]===H[i];hier=[weg,i];if(haupt)akt=i;const ab=weg.findIndex((w,j)=>w!==H[j]);$('#zug').innerHTML=ab<0?'':`<span>Variante:</span>`+weg.slice(ab).map((w,j)=>`<button data-i="${ab+j}" class="${ab+j===i?'an':''}">${nr(weg[ab+j-1].fen,w.san,j===0)}</button>`).join('');$('#zug').insertAdjacentHTML('beforeend','<div id="dr"></div>');kommentar();kurve();liste()};
  // Der Coach braucht die Bewertungen. Ist die Prüfung noch nicht fertig, wartet er.
  // hier: Stellung auf dem Brett, damit Rückfragen sich darauf beziehen können
  const brettText=()=>{const[w,i]=hier,x=w[i],r=SF.merk.get(x.fen),ab=w.findIndex((y,j)=>y!==H[j]);return`${!i?'Grundstellung':ab<0?`nach ${nr(w[i-1].fen,x.san)} (Halbzug ${i} der Partie)`:`eigene Variante ${w.slice(ab,i+1).map((y,j)=>nr(w[ab+j-1].fen,y.san,!j)).join(' ')}`}. Stellung: ${x.fen}.${r?` Stockfish: ${wertText((x.fen.split(' ')[1]==='w'?1:-1)*r.v)}, beste Folge ${folge(x.fen,r.pv.slice(0,5))}.`:''}`};
  const D={id:p.t,p,H,W,E,G,wer,frage:m=>COACH.frage(D,m),brett:brettText,knopf:n=>H[n]&&+n?`<button data-j="${+n}">${nr(H[n-1].fen,H[n].san)}</button>`:'',hinweis:'Tippe auf einen Zug, um ihn am Brett zu sehen.'},lebt=()=>l===lauf,hin=()=>$('#coach').scrollIntoView({block:'start',behavior:'smooth'});let will=false;
  const coachStand=()=>{if(will&&!tot&&fertig<=N)$('#coach').innerHTML=`<h2>KI-Coach</h2><p>Stockfish prüft zuerst die Partie: ${fertig} von ${N+1} Stellungen. Danach antwortet der Coach.</p>`};
  const coachen=()=>{$('#coach').hidden=false;if(tot||fertig>N){will=false;COACH.frag(D,lebt)}else{will=true;coachStand()}};
- B.zeig(H[0].fen);const aus=probiere(l,H,null,{haupt:H,i:0,notiz:variante});aus.los();bilanz();if(start)aus.haupt(Math.min(N,start));{const alt=COACH.lies(p.t);if(alt)COACH.zeig(D,alt);if(coach){if(!alt)coachen();hin()}}
+ B.zeig(H[0].fen);const aus=probiere(l,H,null,{haupt:H,i:0,notiz:variante,ich:p.f});aus.los();bilanz();if(start)aus.haupt(Math.min(N,start));{const alt=COACH.lies(p.t);if(alt)COACH.zeig(D,alt);if(coach){if(!alt)coachen();hin()}}
  // Kurve: Tippen springt, waagerechtes Ziehen verschiebt den grünen Balken. Senkrecht wischen scrollt weiter die Seite.
  const kv=$('#kurve'),zug={x:null,an:false,war:false},stelle=e=>{const r=kv.getBoundingClientRect();return Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*N)};
  kv.onpointerdown=e=>{if(e.button||!e.isPrimary)return;zug.x=e.clientX;zug.an=zug.war=false;try{kv.setPointerCapture(e.pointerId)}catch(f){}};
