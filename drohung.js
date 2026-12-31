@@ -1,22 +1,28 @@
 // Drohungen in der Partieanalyse: Was gewinnt eine Seite, wenn sie jetzt ziehen darf?
-// Für die Seite, die nicht am Zug ist, rechnet Stockfish so, als dürfte der andere aussetzen.
-// Gezeigt wird nur Handfestes: Matt, Materialgewinn oder Umwandlung.
-const DROH={TIEFE:10,FARBE:{ich:'#1f7bff',er:'#e0304e'},GEWINN:{p:'einen Bauern',n:'einen Springer',b:'einen Läufer',r:'einen Turm',q:'die Dame'},
+// Für die Seite, die nicht am Zug ist, wird so gerechnet, als dürfte der andere aussetzen.
+// Eine Drohung ist nur, was man ohne Opfer versteht:
+//  1. Matt in höchstens 3 Zügen
+//  2. Schlagen, bei dem nach allem Zurückschlagen auf dem Feld Material übrig bleibt. Stockfish prüft, dass der Zug nicht an anderer Stelle verliert.
+//  3. Ein sicherer Zug, nach dem eine Figur nicht mehr zu retten ist, etwa eine Gabel
+const DROH={TIEFE:10,FARBE:{ich:'#1f7bff',er:'#e0304e'},
  // Dieselbe Stellung mit der anderen Seite am Zug. Bei Schach gibt es das nicht.
  pass(fen){if(new Chess(fen).in_check())return null;const f=fen.split(' ');f[1]=anders(f[1]);f[3]='-';return f.join(' ')},
- // r: Ergebnis von Stockfish zu fen, zuletzt: letzter Zug der Partie, wenn die Seite wirklich am Zug ist
- lies(fen,r,zuletzt){if(!r?.pv?.length)return null;const c=new Chess(fen),s=c.turn(),a=material(fen,s),Z=[],G=[];for(const u of r.pv.slice(0,6)){const m=zieh(c,u);if(!m)break;Z.push(m);if(Z.length%2===0||c.game_over())G.push(material(c.fen(),s)-a)}
-  if(!Z.length)return null;const e=Z[0],x={zug:nr(fen,e.san).replace(/^\d+(\.|…) /,''),weg:[[e.from,e.to]]};
-  if(r.v>=2900){const n=3000-r.v;if(n>6)return null;const b=new Chess(fen);x.ziel=b.SQUARES.find(q=>{const p=b.get(q);return p&&p.type==='k'&&p.color!==s});x.text=n<=1?'Matt':`Matt in ${n} Zügen`;x.matt=true;return x}
-  const g=G.length>1?Math.min(...G.slice(1)):G[0]??(r.v>=100&&e.captured?WERT[e.captured]:0);// Ein stiller Zug muss mehr als einen Bauern bringen, sonst ist es keine echte Drohung
-  if(g<(e.captured||e.promotion?1:2))return null;
-  const eig=Z.filter((m,i)=>i%2===0&&i<4),vor=new Chess(fen),steht=m=>{const p=vor.get(m.to);return p&&p.color!==s&&p.type===m.captured};
-  // Ziel ist nur eine Figur, die jetzt schon dort steht. Was erst durch einen Abtausch hinkommt, zählt nicht.
-  // Ein späteres Ziel zählt nur, wenn es wirklich gewonnen und nicht nur getauscht wird.
-  const f=eig.filter(m=>m.captured&&steht(m)&&(m===e||!e.captured||g>=WERT[m.captured])).sort((p,q)=>WERT[q.captured]-WERT[p.captured])[0],um=eig.find(m=>m.promotion);
-  if(um&&g>=6){x.ziel=um.to;x.text='wandelt einen Bauern um'}else if(f){x.ziel=f.to;x.text=WERT[f.captured]===g||f.captured==='q'&&g>=8?'gewinnt '+DROH.GEWINN[f.captured]:'gewinnt Material'}else return null;
-  // Zurückschlagen ist keine Drohung
-  if(zuletzt&&e.captured&&e.to===zuletzt.slice(2,4)&&f===e)return null;
-  if(x.ziel!==e.to){const m=um&&g>=6?um:f;if(m!==e)x.weg.push([m.from,m.to])}return x},
+ // Was die Seite am Zug durch Schlagen auf q höchstens gewinnt, wenn beide immer mit der billigsten Figur schlagen und aufhören dürfen
+ tausch(c,q){const m=c.moves({verbose:true}).filter(m=>m.to===q&&m.captured).sort((a,b)=>(a.piece==='k'?99:WERT[a.piece])-(b.piece==='k'?99:WERT[b.piece]))[0];if(!m)return 0;return Math.max(0,DROH.gewinn(c.fen(),m))},
+ gewinn(fen,m){const c=new Chess(fen);c.move(m);return(m.captured?WERT[m.captured]:0)+(m.promotion?WERT[m.promotion]-1:0)-DROH.tausch(c,m.to)},
+ kurz:(fen,san)=>nr(fen,san).replace(/^\d+(\.|…) /,''),
+ // verlust: Material, das der Gegner gerade geschlagen hat. Wer nur das zurückholt, droht nichts.
+ async suche(fen,verlust,gilt){const c=new Chess(fen),s=c.turn();if(c.game_over())return null;const da=SF.merk.get(fen),r=da?.d>=DROH.TIEFE?da:await SF.frag(fen,{tiefe:DROH.TIEFE,zeit:1500,gilt});if(!r?.pv?.length||!gilt())return null;
+  const erst=c.moves({verbose:true}).find(m=>uci(m)===r.pv[0]);if(!erst)return null;
+  if(r.v>=2997){const n=3000-r.v;return{zug:DROH.kurz(fen,erst.san),weg:[[erst.from,erst.to]],ziel:c.SQUARES.find(q=>{const p=c.get(q);return p&&p.type==='k'&&p.color!==s}),text:n<=1?'Matt':`Matt in ${n}`}}
+  const K=c.moves({verbose:true}).filter(m=>(m.captured||m.promotion==='q')&&(!m.promotion||m.promotion==='q')).map(m=>({m,g:DROH.gewinn(fen,m)})).filter(x=>x.g>=1&&x.g>verlust);
+  if(K.length){let u=r.pv[0],v=r.v;if(!K.some(x=>uci(x.m)===u)){const k=await SF.frag(fen,{tiefe:DROH.TIEFE,zeit:1500,gilt,zuege:K.map(x=>uci(x.m))});if(!gilt())return null;u=k?.z;v=k?.v}
+   const x=K.find(x=>uci(x.m)===u),d=n=>Math.max(-1000,Math.min(1000,n));
+   if(x&&d(v)>=d(r.v)-200)return{zug:DROH.kurz(fen,x.m.san),weg:[[x.m.from,x.m.to]],ziel:x.m.to,text:DROH.beute(x)}}
+  // Stiller Zug, der sicher steht und danach eine Figur gewinnt
+  if(erst.captured||erst.promotion||r.pv.length<3)return null;const z=new Chess(fen);z.move(erst);if(DROH.tausch(z,erst.to)>0)return null;if(!zieh(z,r.pv[1]))return null;const f=z.fen(),zwei=z.moves({verbose:true}).find(m=>uci(m)===r.pv[2]);if(!zwei?.captured)return null;
+  const alt=c.get(zwei.to),g=DROH.gewinn(f,zwei),netto=material(f,s)-material(fen,s)+g;if(!alt||alt.color===s||alt.type!==zwei.captured||g<2||netto<2)return null;
+  return{zug:`${DROH.kurz(fen,erst.san)}</b> und <b>${DROH.kurz(f,zwei.san)}`,weg:[[erst.from,erst.to],[zwei.from,zwei.to]],ziel:zwei.to,text:DROH.beute({m:zwei,g})}},
+ beute({m,g}){const N=t=>NAME[t];if(m.promotion)return'Umwandlung';return g===WERT[m.captured]?N(m.captured):g===WERT[m.captured]-WERT[m.piece]?`${N(m.captured)} gegen ${N(m.piece)}`:'Material'},
  zeile(x,wer,dran){const k=`<i class="${wer}"></i>`,n=wer==='ich'?'Du':'Maia';if(x===undefined)return`<span>${k}${n}: …</span>`;if(!x)return`<span class="m">${k}${n}: keine Drohung</span>`;
-  const v=wer==='ich'?dran?'Du kannst':'Du drohst':dran?'Maia kann':'Maia droht';return`<span>${k}${v} <b>${x.zug}</b>${x.matt?`: ${x.text}`:`, ${x.text}`}</span>`}};
+  return`<span>${k}${wer==='ich'?dran?'Du kannst':'Du drohst':dran?'Maia kann':'Maia droht'} <b>${x.zug}</b> (${x.text})</span>`}};

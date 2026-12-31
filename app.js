@@ -135,14 +135,16 @@ function probiere(l,weg,x,o={}){weg=[...weg];let kino=null,i=o.i??weg.length-1,l
   const balken=v=>{$('#anw').textContent=wertText(v);$('#anb').style.width=Math.max(3,Math.min(97,100/(1+Math.exp(-v/250))))+'%'};
   if(c.game_over()){if(o.ich)drohZeig();$('#anl').textContent=c.in_checkmate()?`Matt. ${FA[anders(c.turn())]} hat gewonnen.`:'Remis.';if(c.in_checkmate()){$('#anw').textContent='Matt';$('#anb').style.width=s<0?'100%':'0%'}else balken(0);return}
   $('#anl').textContent='Stockfish rechnet …';const gilt=()=>an()&&m===mal;dr={};
-  if(drohAn()){drohZeig();const f=DROH.pass(fen);if(!f){dr.frei=null;drohZeig()}else{const da=SF.merk.get(f),nimm=r=>{if(!gilt())return;dr.frei=DROH.lies(f,r);drohZeig()};if(da?.d>=DROH.TIEFE)nimm(da);else SF.frag(f,{tiefe:DROH.TIEFE,zeit:2000,gilt}).then(nimm)}}
-  const zeige=r=>{if(!gilt()||r.d<6||r.d<tiefste)return;tiefste=r.d;balken(s*r.v);$('#anl').textContent=`${folge(fen,r.pv.slice(0,5))} · Tiefe ${r.d}`;if(best!==r.z){best=r.z;if(pfeilAn)pfeil()}
-   if(drohAn()&&dr.dran===undefined&&(r.d>=DROH.TIEFE&&(r.pv.length>3||Math.abs(r.v)>=2900)||r.d>=16)){dr.dran=DROH.lies(fen,r,weg[i].last);drohZeig()}};
+  // Zuerst die Drohungen, kurz. Danach rechnet Stockfish an der Stellung weiter.
+  const drohen=async()=>{if(!drohAn())return;drohZeig();const f=DROH.pass(fen),l1=i&&/x/.test(weg[i].san||'')?material(weg[i-1].fen,c.turn())-material(fen,c.turn()):0;
+   const r=f?await DROH.suche(f,0,gilt):null;if(!gilt())return;dr.frei=r;drohZeig();const q=await DROH.suche(fen,l1,gilt);if(!gilt())return;dr.dran=q;drohZeig()};
+  const zeige=r=>{if(!gilt()||r.d<6||r.d<tiefste)return;tiefste=r.d;balken(s*r.v);$('#anl').textContent=`${folge(fen,r.pv.slice(0,5))} · Tiefe ${r.d}`;if(best!==r.z){best=r.z;if(pfeilAn)pfeil()}};
   let tiefste=0;
   // War es der beste Zug, gilt die Bewertung der Stellung davor weiter, bis tiefer gerechnet ist
   const v=i&&SF.merk.get(weg[i-1].fen);if(v&&v.z===weg[i].last&&v.pv.length>1&&!(SF.merk.get(fen)?.d>=v.d-1))SF.merk.set(fen,{z:v.pv[1],v:-v.v,pv:v.pv.slice(1),d:v.d-1});
-  const schon=SF.merk.get(fen);if(schon)zeige(schon);if(schon?.d>=25)return;
-  SF.frag(fen,{tiefe:25,zeit:120000,gilt,live:zeige}).then(r=>{if(!gilt())return;if(r)zeige(r);else if(SF.tot){$('#anw').textContent='–';$('#anl').textContent='Stockfish lässt sich auf diesem Gerät nicht starten. Ziehen kannst du trotzdem.'}})}
+  const schon=SF.merk.get(fen);if(schon)zeige(schon);
+  const weiter=()=>{if(!gilt()||schon?.d>=25)return;SF.frag(fen,{tiefe:25,zeit:120000,gilt,live:zeige}).then(r=>{if(!gilt())return;if(r)zeige(r);else if(SF.tot){$('#anw').textContent='–';$('#anl').textContent='Stockfish lässt sich auf diesem Gerät nicht starten. Ziehen kannst du trotzdem.'}})};
+  drohen().then(weiter,weiter)}
  // leicht: nur Brett und Texte, ohne Rechnen, solange in der Kurve gezogen wird
  function geh(j,leicht){if(kino){const k=kino;kino=null;k.stopp()}i=Math.max(0,Math.min(weg.length-1,j));if(o.haupt&&weg[i]===o.haupt[i])weg=[...o.haupt];B.zeig(weg[i].fen,weg[i].last);notiz();knoepfe();if(leicht){mal++;best=mensch=null;const k=$('#dr');if(k)k.innerHTML='<span>&nbsp;</span><span>&nbsp;</span>';return SF.stopp()}rechne();menschen();if(!pfeilAn)pfeil()}
  async function ziehen(){while(an()){const u=await gilt(l,B.zug());if(!an())return;const c=new Chess(weg[i].fen),m=zieh(c,u);if(!m)continue;

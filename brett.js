@@ -46,6 +46,8 @@ const B={c:new Chess(),dreh:false,frei:null,sel:null,el:new Map(),
 B.seite('w');B.zeig(new Chess().fen());
 
 // Computer: schnelle Variante (WebAssembly), sonst die langsame aus reinem JavaScript
+// Werte ab 2900 bedeuten Matt. Sehr hohe Bewertungen ohne Matt bleiben darunter.
+const cpZahl=x=>Math.max(-2800,Math.min(2800,+x));
 const SF={w:null,tot:false,kette:Promise.resolve(),merk:new Map(),hg:null,
  probier:(f,ms)=>new Promise(r=>{let w;try{w=new Worker(f)}catch(e){return r(null)}const t=setTimeout(()=>{w.terminate();r(null)},ms),weg=()=>{clearTimeout(t);w.terminate();r(null)};w.onerror=weg;w.onmessage=e=>{const l=String(e.data);if(l.includes('uciok')){clearTimeout(t);w.postMessage('setoption name Contempt value 0');w.postMessage('setoption name Analysis Contempt value Off');r(w)}else if(/abort|not supported/i.test(l))weg()};w.postMessage('uci')}),
  nimm(w){if(!w){SF.tot=true;return false}w.onerror=()=>{SF.tot=true;SF.w=null;SF.los?.(null)};SF.w=w;SF.ersatz=SF.probier(SF.datei,30000);return true},
@@ -53,12 +55,13 @@ const SF={w:null,tot:false,kette:Promise.resolve(),merk:new Map(),hg:null,
    if(!w)w=await SF.probier(SF.datei='stockfish.js',30000);return SF.nimm(w)})()},
  // Tief in der Suche reagiert Stockfish oft erst nach Sekunden auf „stop“. Dann übernimmt der bereitstehende Ersatz.
  stopp(){const f=SF.los;if(!f)return;SF.w?.postMessage('stop');setTimeout(()=>{if(SF.los!==f)return;SF.w?.terminate();SF.w=null;SF.da=SF.ersatz.then(SF.nimm);f(f.bisher())},60)},
+ // o.zuege: nur diese Züge betrachten
  // Ergebnis: {z: bester Zug, v: Wert in Hundertstel-Bauern aus Sicht der Seite am Zug, pv, d: Tiefe}
  frag(fen,o={}){if(SF.hg&&!o.hinten){SF.hg.lebt=false;SF.hg=null;SF.stopp()}
-  const voll=o.kraft==null,lauf=async()=>{await SF.start();if(SF.tot||(o.gilt&&!o.gilt()))return null;return new Promise(r=>{let v=0,pv=[],d=0;const t=setTimeout(()=>SF.stopp(),o.zeit||6000),t2=setTimeout(()=>{SF.tot=true;fertig(null)},(o.zeit||6000)+15000);
+  const voll=o.kraft==null&&!o.zuege,lauf=async()=>{await SF.start();if(SF.tot||(o.gilt&&!o.gilt()))return null;return new Promise(r=>{let v=0,pv=[],d=0;const t=setTimeout(()=>SF.stopp(),o.zeit||6000),t2=setTimeout(()=>{SF.tot=true;fertig(null)},(o.zeit||6000)+15000);
    const fertig=x=>{clearTimeout(t);clearTimeout(t2);SF.los=null;r(x)};fertig.bisher=()=>pv.length?{z:pv[0],v,pv,d}:null;SF.los=fertig;
-   SF.w.onmessage=e=>{const l=String(e.data);let m;if((m=l.match(/score (cp|mate) (-?\d+)/))&&!/bound/.test(l)){d=+(l.match(/ depth (\d+)/)?.[1]||0);v=m[1]==='cp'?+m[2]:(m[2]>0?3000-m[2]:-3000-m[2]);const p=l.match(/ pv (.+)/);if(p)pv=p[1].trim().split(' ');if(pv.length){const x={z:pv[0],v,pv,d};if(voll&&!(SF.merk.get(fen)?.d>=d)){SF.merk.set(fen,x);if(SF.merk.size>400)SF.merk.delete(SF.merk.keys().next().value)}o.live?.(x)}}else if(m=l.match(/^bestmove (\S+)/))fertig(m[1]==='(none)'?null:{z:m[1],v,pv,d})};
-   SF.w.postMessage('setoption name Skill Level value '+(o.kraft??20));SF.w.postMessage('position fen '+fen);SF.w.postMessage('go depth '+(o.tiefe||12))})};return SF.kette=SF.kette.then(lauf,lauf)},
+   SF.w.onmessage=e=>{const l=String(e.data);let m;if((m=l.match(/score (cp|mate) (-?\d+)/))&&!/bound/.test(l)){d=+(l.match(/ depth (\d+)/)?.[1]||0);v=m[1]==='cp'?cpZahl(m[2]):(m[2]>0?3000-m[2]:-3000-m[2]);const p=l.match(/ pv (.+)/);if(p)pv=p[1].trim().split(' ');if(pv.length){const x={z:pv[0],v,pv,d};if(voll&&!(SF.merk.get(fen)?.d>=d)){SF.merk.set(fen,x);if(SF.merk.size>400)SF.merk.delete(SF.merk.keys().next().value)}o.live?.(x)}}else if(m=l.match(/^bestmove (\S+)/))fertig(m[1]==='(none)'?null:{z:m[1],v,pv,d})};
+   SF.w.postMessage('setoption name Skill Level value '+(o.kraft??20));SF.w.postMessage('position fen '+fen);SF.w.postMessage('go depth '+(o.tiefe||12)+(o.zuege?' searchmoves '+o.zuege.join(' '):''))})};return SF.kette=SF.kette.then(lauf,lauf)},
  // Rechnet Stellungen im Hintergrund vor. Jede echte Anfrage bricht das ab.
  vor(fens){if(SF.hg)SF.hg.lebt=false;const h=SF.hg={lebt:true};SF.stopp();fens.forEach(f=>{if(!(SF.merk.get(f)?.d>=16))SF.frag(f,{tiefe:18,zeit:3000,hinten:true,gilt:()=>h.lebt})})},
  // Prüft eine ganze Partie in einem eigenen Worker, damit das Analysebrett daneben frei bleibt. je(i, Ergebnis) nach jeder Stellung.
@@ -66,7 +69,7 @@ const SF={w:null,tot:false,kette:Promise.resolve(),merk:new Map(),hg:null,
   // Zwei Varianten je Stellung: v2 ist der Wert des zweitbesten Zugs, null bei nur einem legalen Zug
   w.postMessage('setoption name MultiPV value 2');try{for(let i=0;i<fens.length;i++){if(!lebt())return true;if(new Chess(fens[i]).game_over()){je(i,null);continue}const da=SF.merk.get(fens[i]);if(da?.d>=14&&'v2'in da){je(i,da);continue}
    const r=await new Promise(ok=>{let x=null,v2=null;const t=setTimeout(()=>ok(undefined),15000);w.onerror=()=>{clearTimeout(t);ok(undefined)};
-    w.onmessage=e=>{const l=String(e.data);const m=l.match(/score (cp|mate) (-?\d+)/),p=l.match(/ pv (.+)/);if(m&&/ multipv 2 /.test(l)){if(!/bound/.test(l))v2=m[1]==='cp'?+m[2]:m[2]>0?3000-m[2]:-3000-m[2]}else if(m&&p&&!/bound/.test(l)){const pv=p[1].trim().split(' ');x={z:pv[0],v:m[1]==='cp'?+m[2]:m[2]>0?3000-m[2]:-3000-m[2],pv,d:+(l.match(/ depth (\d+)/)?.[1]||0)}}else if(/^bestmove/.test(l)){clearTimeout(t);if(x)x.v2=v2;ok(x)}};
+    w.onmessage=e=>{const l=String(e.data);const m=l.match(/score (cp|mate) (-?\d+)/),p=l.match(/ pv (.+)/);if(m&&/ multipv 2 /.test(l)){if(!/bound/.test(l))v2=m[1]==='cp'?cpZahl(m[2]):m[2]>0?3000-m[2]:-3000-m[2]}else if(m&&p&&!/bound/.test(l)){const pv=p[1].trim().split(' ');x={z:pv[0],v:m[1]==='cp'?cpZahl(m[2]):m[2]>0?3000-m[2]:-3000-m[2],pv,d:+(l.match(/ depth (\d+)/)?.[1]||0)}}else if(/^bestmove/.test(l)){clearTimeout(t);if(x)x.v2=v2;ok(x)}};
     w.postMessage('position fen '+fens[i]);w.postMessage('go depth 14 movetime 1000')});
    if(r===undefined)return false;if(r&&!(SF.merk.get(fens[i])?.d>=r.d))SF.merk.set(fens[i],r);je(i,r)}return true}finally{w.terminate()}}};
 
