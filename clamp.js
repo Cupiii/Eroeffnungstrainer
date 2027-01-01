@@ -1,0 +1,59 @@
+// CLAMP-Trainer: Stellung prüfen und im Brett markieren, erst für die Gegenseite, dann für die eigene. Lösungen aus clamp-regeln.js.
+const CLAMP={K:{C:['Schachs','Checks'],L:['Lose Figuren','Loose pieces'],A:['Figuren auf einer Linie','Alignments'],M:['Eingeengte Figuren','Mobility'],P:['Freibauern','Passed pawns']},
+ T:{C:'Schachs',L:'Lose Figuren',A:'Linien',M:'Enge Figuren',P:'Freibauern'},
+ KURZ:{C:'Wohin kann eine Seite ziehen, um Schach zu geben?',L:'Mindestens so viele Angreifer wie Verteidiger, auch 0 zu 0.',A:'Zwei Figuren hintereinander laden zu Fesselung und Spieß ein.',M:'Der nächste Zug könnte sie fangen.',P:'Kein gegnerischer Bauer kann sie mehr aufhalten.'},
+ // wer: „Schwarz“, dein: gehört die Seite dir?
+ frage:{C:(w,g)=>`Mit welchen Zügen kann <b>${w}</b> Schach geben? Tippe auf die <b>Zielfelder</b>.`,L:(w,g)=>`Welche Figuren von <b>${w}</b> sind lose? Bauern und König zählen nicht.`,A:(w,g)=>`Welche zwei Figuren von <b>${w}</b> stehen so auf einer Linie, dass ${g} sie fesseln oder aufspießen kann? Tippe auf <b>beide</b>.`,M:(w,g)=>`Welche Figur von <b>${w}</b> könnte ${g} mit dem nächsten Zug fangen?`,P:(w,g)=>`Welche Bauern von <b>${w}</b> sind Freibauern?`},
+ regel:{C:'Tu so, als wäre diese Seite am Zug. Auch Schachs, die eine Figur kosten, zählen mit.',L:'Lose heißt: mindestens so viele Angreifer wie Verteidiger. Eine Figur, die niemand angreift und niemand deckt, ist auch lose.',A:'Es zählt, wenn die Linienfigur (Läufer, Turm, Dame) schon dort steht oder mit einem sicheren Zug dorthin kommt. Dahinter steht der König, etwas Wertvolleres oder eine ungedeckte Figur.',M:'Gefangen heißt: Etwas Billigeres greift sie an, und kein Zug rettet sie mehr. Meistens gibt es keine solche Figur.',P:'Auf der eigenen Linie und den beiden Nachbarlinien steht vor ihm kein gegnerischer Bauer.'},
+ vorrat:null,zuletzt:[],m:null,
+ // Markieren: Tippen setzt oder löscht
+ an(f){CLAMP.m=new Set();$('#brett').onclick=e=>{const q=e.target.closest('[data-q]')?.dataset.q;if(!q||!CLAMP.m)return;CLAMP.m.has(q)?CLAMP.m.delete(q):CLAMP.m.add(q);B.mark('mk',[...CLAMP.m]);B.fe[q].setAttribute('aria-pressed',CLAMP.m.has(q));f?.()}},
+ sperr(){const m=CLAMP.m||new Set();CLAMP.m=null;$('#brett').onclick=null;B.mark('mk');for(const q in B.fe)B.fe[q].removeAttribute('aria-pressed');return m},
+ weg(){if(!B.fe)return;CLAMP.sperr();for(const k of['ri','fe','ve'])B.mark(k)},
+ // Warum gehört das Feld dazu?
+ grund(k,q,t,w){const F=x=>NAME[x],z=u=>`${u.slice(0,2)}–${u.slice(2,4)}`;return k==='C'?t.art==='abzug'?`${q}: Abzugsschach`:`${q}: ${F(t.fig)} von ${t.pfeil[0].slice(0,2)} gibt Schach${t.gut?'':', geht dabei aber verloren'}`
+  :k==='L'?`${F(t.fig)} ${q}: ${t.a} Angreifer, ${t.v} Verteidiger`
+  :k==='A'?`${t.paar.join(' und ')}: ${F(t.fig)} ${t.zug?`nach ${t.von}`:`auf ${t.von}`} ${t.art==='fesselung'?'fesselt':'spießt auf'}`
+  :k==='M'?t.art==='fang'?`${F(t.fig)} ${q}: ist gefangen nach ${F(t.zfig)} ${z(t.zug)}`:`${F(t.fig)} ${q}: ist schon gefangen`
+  :`${q}: noch ${t.rest} ${t.rest===1?'Schritt':'Schritte'} bis zur Umwandlung`},
+ falsch(k,q,b,s){const p=b.get(q);if(k==='C')return`${q}: Kein Zug dorthin gibt Schach`;if(!p)return`${q}: Das Feld ist leer`;if(p.color!==s)return`${q}: Diese Figur gehört der anderen Seite`;
+  if(k==='L')return p.type==='k'?`${q}: Der König zählt nicht`:`${NAME[p.type]} ${q}: ist oft genug gedeckt`;if(k==='A')return`${NAME[p.type]} ${q}: steht auf keiner gefährlichen Linie`;if(k==='M')return p.type==='p'||p.type==='k'?`${q}: Hier geht es nur um Figuren`:`${NAME[p.type]} ${q}: kann sich noch retten`;
+  return p.type==='p'?`${q}: Ein gegnerischer Bauer kann ihn noch aufhalten`:`${q}: Das ist kein Bauer`},
+ egalText:{abzug:'Abzugsschach, zählt nicht mit',bauer:'Ein loser Bauer, Bauern zählen hier nicht',lose:'Grenzfall, je nachdem, wie man zählt',eng:'Hat kein sicheres Feld, wird aber nicht gefangen',doppel:'Doppelbauer, der vordere ist der Freibauer',fesselung:'Grenzfall, kaum gefährlich',spiess:'Grenzfall, kaum gefährlich'},
+ async stellungen(quelle){if(!CLAMP.vorrat)CLAMP.vorrat=await lade('clamp.json');const P=mische(CLAMP.vorrat.filter(x=>!CLAMP.zuletzt.includes(x[0])));
+  // Aus eigenen Partien: ab dem 8. Zug, höchstens eine je Partie, mit genug zu finden
+  const E=[];if(quelle!==0)for(const p of mische(partien().filter(p=>!p.s)))try{const H=stellungen(p),J=mische(H.map((_,j)=>j).filter(j=>j>=14&&j<H.length-1));for(const j of J.slice(0,12)){const f=H[j].fen;if(CR.schach(f)||CLAMP.zuletzt.includes(f))continue;const a=CR.alle(f),n=['w','b'].flatMap(s=>Object.values(a[s]).map(x=>x.muss.size));if(n.reduce((x,y)=>x+y,0)<4||Math.max(...n)>6)continue;E.push([f,H[j].last,1]);break}}catch(e){}
+  if(quelle===1)return E;const r=[];while(P.length){r.push(P.pop());if(quelle===2&&E.length)r.push(E.pop())}return r},
+ zaehl(k,ok){const c={...(ST.p.cl||{})},x=c[k]||[0,0];c[k]=[x[0]+(ok?1:0),x[1]+1];setz({cl:c})}};
+const clampWahl=()=>{const b=(ST.p.cb||'CLAMP').split('').filter(k=>CLAMP.K[k]);return b.length?b:['C','L','A','M','P']};
+function zeigClamp(){neu();spielfeld(true);B.seite('w');B.zeig(new Chess().fen());$('#zug').innerHTML='';const W=clampWahl(),S=ST.p.cl||{},eig=gezaehlt().length,q=eig?ST.p.cq??2:0;
+ const schwach=Object.entries(S).filter(([,x])=>x[1]>=5&&x[0]/x[1]<.7).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1])[0];
+ tafel(`<h1>CLAMP</h1><p>Fünf Blicke, bevor du ziehst. Du markierst am Brett zuerst alles für den Gegner, dann für deine Seite.</p>
+ <div class="clt">${Object.entries(CLAMP.K).map(([k,[d,e]])=>`<div><b>${k}</b><span><b>${d}</b> <span class="m s" lang="en">${e}</span><br><span class="m s">${CLAMP.KURZ[k]}</span></span><span class="s">${S[k]?`${Math.round(S[k][0]/S[k][1]*100)} %`:''}</span></div>`).join('')}</div>
+ ${schwach?sag(`<b>${CLAMP.K[schwach[0]][0]}</b> fällt dir am schwersten. Nur ${schwach[1][0]} von ${schwach[1][1]} Runden waren fehlerfrei.`):''}
+ <fieldset style="border:0;padding:0;margin:0;display:grid;gap:6px"><legend style="font-weight:600;padding:0 0 6px">Was willst du üben?</legend><div class="clw">${Object.keys(CLAMP.K).map(k=>`<label>${k}<input type="checkbox" data-cb="${k}" aria-label="${CLAMP.K[k][0]}" ${W.includes(k)?'checked':''}></label>`).join('')}</div></fieldset>
+ <label class="w" for="cq">Stellungen<select id="cq">${[[2,'Gemischt'],[1,'Nur aus meinen Partien'],[0,'Nur aus dem Vorrat']].map(([v,n])=>`<option value="${v}" ${v===q?'selected':''} ${v&&!eig?'disabled':''}>${n}</option>`).join('')}</select></label>
+ <p class="m s">Die Methode stammt von CM Dr. Can Kabadayi. In der Partie prüfst du damit vor allem, ob dein geplanter Zug dem Gegner etwas davon schenkt.</p>
+ <div class="r"><button class="k los" data-w="los">Training starten</button></div>`);
+ T.onchange=e=>{if(e.target.id==='cq')setz({cq:+e.target.value});if(e.target.dataset.cb){const w=[...T.querySelectorAll('[data-cb]')].filter(x=>x.checked).map(x=>x.dataset.cb).join('');if(!w)e.target.checked=true;else setz({cb:w})}};
+ T.onclick=e=>{if(e.target.closest('[data-w=los]'))clampLauf(+$('#cq').value)}}
+async function clampLauf(quelle){const l=neu();spielfeld(true);nav('clamp');scrollTo(0,0);const W=clampWahl();let V;try{V=await gilt(l,CLAMP.stellungen(quelle))}catch(e){tafel('<h2>Die Stellungen konnten nicht geladen werden</h2><p>Prüfe deine Verbindung und versuch es noch einmal.</p><div class="r"><button class="k an" data-w="aus">Zurück</button></div>');await knopf(l);return zeigClamp()}
+ if(!V.length){tafel('<h2>Keine passende Stellung gefunden</h2><p>In deinen gespeicherten Partien gibt es gerade keine neue Stellung, die sich eignet. Nimm den Vorrat oder spiel noch eine Partie.</p><div class="r"><button class="k an" data-w="aus">Zurück</button></div>');await knopf(l);return zeigClamp()}
+ for(let n=0;n<V.length;n++){const[fen,last,eigen]=V[n],c=new Chess(fen),ich=c.turn(),er=anders(ich),A=CR.alle(fen),R={};CLAMP.zuletzt=[...CLAMP.zuletzt,fen].slice(-60);B.seite(ich);B.zeig(fen,last);$('#zug').innerHTML=`<span>Stellung ${n+1} · ${eigen?'aus deiner Partie · ':''}du spielst ${FA[ich]} und bist am Zug</span>`;
+  for(const s of[er,ich]){for(const k of W){const{muss,egal}=A[s][k],w=FA[s],g=FA[anders(s)],kopf=()=>`<h2>${s===er?'Gegner':'Du'} (${w}): ${CLAMP.T[k]}</h2><div class="cl5" role="img" aria-label="Schritt ${k} von CLAMP">${Object.keys(CLAMP.K).map(x=>`<span class="${!W.includes(x)?'aus':x===k&&R[s+x]==null?'da':R[s+x]==null?'':R[s+x]?'ja':'nein'}">${x}</span>`).join('')}</div>`;
+    CLAMP.weg();B.pfeil();tafel(`${kopf()}<p>${CLAMP.frage[k](w,g)}</p><p class="m s">${CLAMP.regel[k]}</p><div class="r"><button class="k an" data-w="ok" id="clok">Nichts da</button><button class="k" data-w="aus">Beenden</button></div>`);if(innerWidth<=820)scrollTo(0,0);
+    CLAMP.an(()=>{const b=$('#clok');if(b)b.textContent=CLAMP.m.size?`Prüfen (${CLAMP.m.size})`:'Nichts da'});
+    if(await knopf(l)==='aus')return zeigClamp();const M=CLAMP.sperr(),ri=[...M].filter(q=>muss.has(q)),fe=[...M].filter(q=>!muss.has(q)&&!egal.has(q)),eg=[...M].filter(q=>egal.has(q)),ve=[...muss.keys()].filter(q=>!M.has(q)),ok=!fe.length&&!ve.length;
+    R[s+k]=ok;CLAMP.zaehl(k,ok);B.mark('ri',ri);B.mark('fe',fe);B.mark('ve',ve);B.blitz(ok);
+    // Pfeile nur zu dem, was gefehlt hat, oder zur ganzen Lösung, wenn alles stimmt
+    if(k!=='L'&&k!=='P')B.pfeil([...new Set((ve.length?ve:ri).flatMap(q=>muss.get(q).pfeil||[]))].slice(0,8).map(u=>[u,ve.length?'w':'g',0,.55]));
+    const li=(T_,f)=>{const X=[...new Set(T_.map(f))];return X.length?`<ul>${X.map(x=>`<li>${x}</li>`).join('')}</ul>`:''};
+    tafel(`${kopf()}${sag(ok?`<b>${muss.size?'Alles gefunden.':'Richtig, hier gibt es nichts.'}</b>${li(ri,q=>CLAMP.grund(k,q,muss.get(q),w))}`:`<b>${[ve.length?`${ve.length} übersehen`:'',fe.length?`${fe.length} falsch`:''].filter(Boolean).join(', ')}.</b>${ve.length?`<br>Übersehen (!):${li(ve,q=>CLAMP.grund(k,q,muss.get(q),w))}`:''}${fe.length?`<br>Falsch (✕):${li(fe,q=>CLAMP.falsch(k,q,c,s))}`:''}`,ok?'ja':'nein')}${!ok&&ri.length?`<div><b>Richtig (✓):</b>${li(ri,q=>CLAMP.grund(k,q,muss.get(q),w))}</div>`:''}${eg.length?`<p class="m s">${eg.map(q=>`${q}: ${CLAMP.egalText[egal.get(q).art]||'Grenzfall'}`).join('. ')}.</p>`:''}<div class="r"><button class="k an" data-w="ok">Weiter</button><button class="k" data-w="aus">Beenden</button></div>`);
+    if(await knopf(l)==='aus')return zeigClamp()}}
+  CLAMP.weg();B.pfeil();const gut=Object.values(R).filter(Boolean).length,ges=Object.keys(R).length,reihe=s=>`<div><p class="m s">${s===er?'Gegner':'Du'} (${FA[s]})</p><div class="cl5">${Object.keys(CLAMP.K).map(x=>`<span class="${R[s+x]==null?'aus':R[s+x]?'ja':'nein'}" aria-label="${CLAMP.K[x][0]}: ${R[s+x]==null?'nicht geübt':R[s+x]?'richtig':'nicht ganz'}">${x}</span>`).join('')}</div></div>`;
+  // Der beste Zug als Abschluss: Oft hängt er an einem der markierten Motive
+  const seite=t=>tafel(`<h2>${gut===ges?'Alles gesehen':`${gut} von ${ges} Schritten fehlerfrei`}</h2>${reihe(er)}${reihe(ich)}${t?sag(t):''}<div class="r"><button class="k los" data-w="ok">Nächste Stellung</button>${t?'':'<button class="k" data-w="zug">Bester Zug</button>'}<button class="k" data-w="aus">Beenden</button></div>`);seite();
+  let w=await knopf(l);if(w==='zug'){seite('Stockfish rechnet …');const r=await gilt(l,Promise.race([SF.frag(fen,{tiefe:14,zeit:4000}),new Promise(r=>{T.onclick=e=>{const w=e.target.closest('[data-w]')?.dataset.w;if(w)r({knopf:w})}})]));T.onclick=null;
+   if(r?.knopf)w=r.knopf;else{if(r){B.pfeil([[r.z,'g']]);seite(`Stärkster Zug: <b>${nr(fen,zieh(new Chess(fen),r.z).san)}</b>. Weiter könnte es so gehen: ${folge(fen,r.pv.slice(0,4))} (${wertText((ich==='w'?1:-1)*r.v)}).`)}else seite('Stockfish konnte hier keinen Zug finden.');w=await knopf(l)}}
+  if(w==='aus')return zeigClamp()}
+ tafel('<h2>Das waren alle Stellungen</h2><div class="r"><button class="k los" data-w="ok">Zur Übersicht</button></div>');await knopf(l);zeigClamp()}
