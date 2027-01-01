@@ -95,9 +95,9 @@ async function planfrage(l,s,f,kopf){const K=f==='w'?'W':'S',P=s[K],andere=misch
 function faelligeListe(){const r=new Map();for(const[s,f]of aktiv())for(const i of eigene(s,f))if(faellig(s.kid[i]))r.set(s.kid[i],1);return r}
 async function wiederhole(l,max=30){const offen=faelligeListe(),ges=Math.min(max,offen.size);let fertig=0;const patzer=[];
  while(offen.size&&fertig<max){let best=null,bn=0;for(const[s,f]of mische(aktiv())){const d=eigene(s,f).filter(i=>offen.has(s.kid[i]));if(d.length>bn){bn=d.length;best=[s,f,d]}}
-  const[s,f,d]=best,kopf=`<div class="bal"><i style="width:${fertig/ges*100}%"></i></div><p class="m s">Wiederholung ${Math.min(fertig+1,ges)} von ${ges} · ${s.o.n} · du spielst ${FA[f]}</p>`;
+  const[s,f,d]=best,kopf=`<div class="bal"><i style="width:${fertig/ges*100}%"></i></div><p class="m s">Wiederholung ${Math.min(fertig+1,ges)} von ${ges} · du spielst ${FA[f]}<br>${s.o.n} · <b>${s.n}</b></p>`;
   const fe=await linie(l,s,f,{art:'frag',kopf,werten:true,nur:new Set(d)});d.forEach(i=>offen.delete(s.kid[i]));fertig+=d.length;if(fe.length)patzer.push([s,f,fe])}
- for(const[s,f,fe]of patzer)await linie(l,s,f,{art:'frag',kopf:`<p class="m s">Noch einmal, was eben nicht saß · ${s.o.n}</p>`,werten:true,nur:new Set(fe)});
+ for(const[s,f,fe]of patzer)await linie(l,s,f,{art:'frag',kopf:`<p class="m s">Noch einmal, was eben nicht saß<br>${s.o.n} · <b>${s.n}</b></p>`,werten:true,nur:new Set(fe)});
  return fertig}
 
 // ---------- Weg zur Aufgabe ----------
