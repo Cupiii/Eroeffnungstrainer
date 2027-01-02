@@ -19,8 +19,10 @@ const DROH={TIEFE:10,FARBE:{ich:'#1f7bff',er:'#e0304e'},
   if(K.length){let u=r.pv[0],v=r.v;if(!K.some(x=>uci(x.m)===u)){const k=await SF.frag(fen,{tiefe:DROH.TIEFE,zeit:1500,gilt,zuege:K.map(x=>uci(x.m))});if(!gilt())return null;u=k?.z;v=k?.v}
    const x=K.find(x=>uci(x.m)===u),d=n=>Math.max(-1000,Math.min(1000,n));
    if(x&&d(v)>=d(r.v)-200)return{zug:DROH.kurz(fen,x.m.san),weg:[[x.m.from,x.m.to]],ziel:x.m.to,text:DROH.beute(x)}}
-  // Stiller Zug, der sicher steht und danach eine Figur gewinnt
-  if(erst.captured||erst.promotion||r.pv.length<3)return null;const z=new Chess(fen);z.move(erst);if(DROH.tausch(z,erst.to)>0)return null;if(!zieh(z,r.pv[1]))return null;const f=z.fen(),zwei=z.moves({verbose:true}).find(m=>uci(m)===r.pv[2]);if(!zwei?.captured)return null;
+  return DROH.still(fen,r.pv)},
+ // Stiller Zug, der sicher steht und danach eine Figur gewinnt
+ still(fen,pv){const c=new Chess(fen),s=c.turn(),erst=c.moves({verbose:true}).find(m=>uci(m)===pv[0]);if(!erst)return null;
+  if(erst.captured||erst.promotion||pv.length<3)return null;const z=new Chess(fen);z.move(erst);if(DROH.tausch(z,erst.to)>0)return null;if(!zieh(z,pv[1]))return null;const f=z.fen(),zwei=z.moves({verbose:true}).find(m=>uci(m)===pv[2]);if(!zwei?.captured)return null;
   const alt=c.get(zwei.to),g=DROH.gewinn(f,zwei),netto=material(f,s)-material(fen,s)+g;if(!alt||alt.color===s||alt.type!==zwei.captured||g<2||netto<2)return null;
   return{zug:`${DROH.kurz(fen,erst.san)}</b> und <b>${DROH.kurz(f,zwei.san)}`,weg:[[erst.from,erst.to],[zwei.from,zwei.to]],ziel:zwei.to,text:DROH.beute({m:zwei,g})}},
  beute({m,g}){const N=t=>NAME[t];if(m.promotion)return'Umwandlung';return g===WERT[m.captured]?N(m.captured):g===WERT[m.captured]-WERT[m.piece]?`${N(m.captured)} gegen ${N(m.piece)}`:'Material'},
