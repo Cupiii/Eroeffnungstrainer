@@ -162,11 +162,16 @@ async function auswahl(l,ops,n,nurSys){let a=[];for(const o of ops)a.push(...awa
  const typen={};frisch.forEach(x=>(typen[x.t]=typen[x.t]||[]).push(x));while(r.length<n&&Object.values(typen).some(t=>t.length))for(const t of mische(Object.keys(typen)))if(typen[t].length&&r.length<n)r.push(typen[t].pop());
  if(r.length<n)r.push(...a.filter(x=>!r.includes(x)).slice(0,n-r.length));return mische(r)}
 const ART={T:'Finde den Zug',A:'Bestrafe den Fehler',E:'Entscheide',C:'Verbessere',P:'Finde Ideen',F:'Falle'};
+// Was hätte statt des letzten Zugs gespielt werden sollen? Steht die Stellung davor in einem System, der Buchzug (das eigene System zuerst), sonst der bessere Zug aus der Erklärung
+let BUCHZUG=null;
+function stattdessen(x){if(!BUCHZUG){BUCHZUG=new Map();for(const s of alleSysteme())s.m.forEach((m,i)=>{const k=s.pos[i].k;if(!BUCHZUG.has(k))BUCHZUG.set(k,[]);BUCHZUG.get(k).push([s.id,m[0]])})}
+ const c=new Chess();for(const u of x.w.split(' ').slice(0,-1))zieh(c,u);const A=(BUCHZUG.get(schluessel(c))||[]).filter(a=>a[1].slice(0,4)!==x.last.slice(0,4)),b=(A.find(a=>a[0]===x.s)||A[0])?.[1];
+ if(b){const fen=c.fen();return`<b>${nr(fen,zieh(c,b).san)}</b> (Buchzug)`}const t=x.g.match(/Besser war (\d+(?:\.|…)\s\S+?)\.?$/)?.[1];return t?`<b>${t}</b>`:''}
 async function aufgabe(l,x,zaehler){scrollTo(0,0);const c=new Chess(x.fen),f=c.turn(),wo=x.t==='F'?x.n:SYS[x.s].n,kopf=`<p class="m s">${zaehler} · ${OPS.find(o=>o.id===x.o).n} · ${wo}</p><h2>${ART[x.t]}</h2>`;
  B.seite(f);B.zeig(x.fen,x.last);wegText(x);const weiter=`<div class="r"><button class="k an" data-w="ok">Weiter</button></div>`;
  const zeigen=async ms=>{await vorspielen(l,x,ms,kopf);B.zeig(x.fen,x.last);wegText(x)};
  if(x.t==='P'){SF.vor([x.fen]);if(ani())await zeigen(ani());for(;;){tafel(`${kopf}<p>${x.q}</p><p class="m">Überlege erst, dann aufdecken.</p><div class="r"><button class="k an" data-w="a">Aufdecken</button>${wegKnoepfe()}</div>`);if(await knopf(l)==='a')break;await zeigen(ani()||400)}const s=SYS[x.s];if(s.h&&s.fen.split(' ')[0]===x.fen.split(' ')[0]){B.pfeil(planPfeile(s,f));B.mark('key',planFelder(s,f))}const aus=probiere(l,[{fen:x.fen,last:x.last}],x);tafel(`<h2>Vergleiche deine Ideen</h2>${ANA}<p>${x.q}</p>${sag(`<b>${x.a}</b> ${x.g}`)}<div class="r"><button class="k" data-w="0">Hatte ich nicht</button><button class="k" data-w="1">Teilweise</button><button class="k an" data-w="2">Hatte ich</button></div>`);aus.los();const n=+await knopf(l);aus.ende();note(x.id,n);return n}
- const falle=x.t==='F',frageText=falle?`${x.err}. Wie nutzt ${FA[f]} das aus?`:x.q;let fen=x.fen,last=x.last,ok=true;const weg=[{fen,last}];{const nach=u=>{const c=new Chess(x.fen);return zieh(c,u)?c.fen():null};const g=falle?[x.seq[0][0]]:x.ok;SF.vor([nach(g[0]),x.fen,g[1]&&nach(g[1])].filter(Boolean))}const loes=falle?x.seq:[[null]];
+ const falle=x.t==='F',frageText=falle?`${x.err}. Wie nutzt ${FA[f]} das aus?`:x.t==='A'?(st=>st?x.q.replace(' gespielt.',` anstatt ${st} gespielt.`):x.q)(stattdessen(x)):x.q;let fen=x.fen,last=x.last,ok=true;const weg=[{fen,last}];{const nach=u=>{const c=new Chess(x.fen);return zieh(c,u)?c.fen():null};const g=falle?[x.seq[0][0]]:x.ok;SF.vor([nach(g[0]),x.fen,g[1]&&nach(g[1])].filter(Boolean))}const loes=falle?x.seq:[[null]];
  for(let i=0;i<loes.length;i+=2){const soll=falle?[loes[i][0]]:x.ok;let u;if(!i&&ani())await zeigen(ani());
   for(;;){B.zeig(fen,last);tafel(`${kopf}<p>${i?`${FA[anders(f)]} antwortet ${nr(vor,loes[i-1][2])}. Wie geht es weiter?`:frageText}</p><div class="r"><button class="k" data-w="auf">Auflösen</button>${i?'':wegKnoepfe()}</div>`);
   u=await gilt(l,Promise.race([B.zug(),knopf(l)]));B.frei=null;if(u!=='weg')break;await zeigen(ani()||400)}
@@ -185,7 +190,7 @@ const passend=()=>meineElo()+Math.floor(Math.random()*81)-40; // gleichverteilt 
 // Neue Elo nach der üblichen Formel. Am Anfang große Schritte, damit die Zahl schnell passt. e: 1 Sieg, 0.5 Remis, 0 Niederlage
 const neueElo=(ich,geg,e,n)=>Math.min(MAIA_BIS,Math.max(MAIA_VON,Math.round(ich+(n<10?80:n<30?40:20)*(e-1/(1+10**((geg-ich)/400))))));
 async function partie(l,wahl){const A=aktiv().filter(([s,f])=>!wahl||s.o.id+':'+f===wahl);if(!A.length)return zeigPartie();const farben=[...new Set(A.map(a=>a[1]))],f=farben[Math.random()*farben.length|0],S=A.filter(a=>a[1]===f).map(a=>a[0]);SF.start();
- const c=new Chess(),ms=[];B.seite(f);B.zeig(c.fen());notation(ms,0);const kopf=`<p class="m s">Partie aus dem Kopf · du spielst ${FA[f]}</p>`;let da=S,abw=false,richtig=0,falsch=0;
+ const c=new Chess(),ms=[];B.seite(f);B.zeig(c.fen());notation(ms,0);const kopf=`<p class="m s">Partie aus dem Kopf · du spielst ${FA[f]}</p>`;let da=S,abw=false,statt='',richtig=0,falsch=0;
  // Bei Weiß die Eröffnung nennen, damit klar ist, womit es losgeht
  const op=S[Math.random()*S.length|0].o;let S1=S.filter(s=>s.o===op);da=S1;
  for(;;){const i=ms.length,fen=c.fen(),k=schluessel(c),passt=da.filter(s=>s.pos[i]?.k===k&&s.m[i]);if(!passt.length)break;const Z=[...new Set(passt.map(s=>s.m[i][0]))],last=ms.at(-1)?.[0];
@@ -193,13 +198,13 @@ async function partie(l,wahl){const A=aktiv().filter(([s,f])=>!wahl||s.o.id+':'+
    const auch={};const e=await frage(l,{fen,last,soll:Z,auch,text:`${i?`${FA[anders(f)]} hat ${nr(vorFen,ms[i-1][3])} gespielt. `:`Eröffnung: <b>${op.n}</b>. `}Dein Zug.`,kopf});
    if(war||!e.n)note(kid,e.n);e.n?richtig++:falsch++;var vorFen=fen;const m=zieh(c,e.u);ms.push([e.u,deSan(m.san),'',m.san]);notation(ms,ms.length);await pause(l,350)}
   else{await pause(l,450);const G=ZUG[k]?.[2]||{},R=ZUG[k]?.[1]||{};let u;const pf=Object.entries(R).filter(([,d])=>d[2]);
-   if(i>=op.root.length&&pf.length&&Math.random()<.16){let x=Math.random()*pf.reduce((a,[,d])=>a+d[2],0);u=pf.find(([,d])=>(x-=d[2])<=0)?.[0]||pf[0][0];abw=R[u]}
+   if(i>=op.root.length&&pf.length&&Math.random()<.16){let x=Math.random()*pf.reduce((a,[,d])=>a+d[2],0);u=pf.find(([,d])=>(x-=d[2])<=0)?.[0]||pf[0][0];abw=R[u];statt=Z.map(z=>`<b>${nr(fen,zieh(new Chess(fen),z).san)}</b>`).join(' oder ')}
    else{const g=Z.map(z=>Math.max(1.5,G[z]?.[ST.p.elo]||0));let x=Math.random()*g.reduce((a,b)=>a+b,0);u=Z.find((z,j)=>(x-=g[j])<=0)||Z[0]}
    vorFen=fen;const m=zieh(c,u);ms.push([u,deSan(m.san),'',m.san]);B.zeig(c.fen(),u);notation(ms,ms.length);if(abw)break}}
  const ende=da.filter(s=>s.pos[ms.length]?.k===schluessel(c)),sys=ende[0]||da.find(s=>ms.every((m,i)=>s.m[i]&&s.m[i][0]===m[0]));
  if(abw){const m=ms.at(-1),fen=c.fen(),soll=abw[1].split(' ')[0];let e;
-  tafel(kopf+sag(`${FA[anders(f)]} weicht mit <b>${nr(vorFen,m[3])}</b> vom Buch ab. Das ist ein häufiger Fehler.`));await pause(l,900);
-  e=await frage(l,{fen,last:m[0],soll:[soll],kopf,text:`${FA[anders(f)]} hat <b>${nr(vorFen,m[3])}</b> gespielt. Das ist ein Fehler. Wie bestrafst du ihn?`});const z=zieh(c,e.u);
+  tafel(kopf+sag(`${FA[anders(f)]} hat <b>${nr(vorFen,m[3])}</b> anstatt ${statt} (Buchzug) gespielt. Das ist ein häufiger Fehler.`));await pause(l,900);
+  e=await frage(l,{fen,last:m[0],soll:[soll],kopf,text:`${FA[anders(f)]} hat <b>${nr(vorFen,m[3])}</b> anstatt ${statt} (Buchzug) gespielt. Das ist ein Fehler. Wie bestrafst du ihn?`});const z=zieh(c,e.u);
   tafel(`${kopf}${sag(`<b>${nr(fen,z.san)}</b> ist die beste Antwort. Der Fehler hat ${bauern(abw[0])} gekostet. Weiter ginge es mit ${folge(fen,abw[1].split(' '))}.`,'ja')}<p>Buchzüge aus dem Kopf: ${richtig} richtig, ${falsch} mit Fehler.</p><div class="r"><button class="k los" data-w="com">Gegen den Computer weiterspielen</button><button class="k" data-w="neu">Neue Partie</button><button class="k" data-w="aus">Beenden</button></div>`);
   ms.push([e.u,deSan(z.san),'',z.san]);notation(ms,ms.length)}
  else{if(sys&&ende[0]){B.pfeil(planPfeile(sys));B.mark('key',planFelder(sys))}
