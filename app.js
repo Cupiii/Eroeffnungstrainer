@@ -26,7 +26,7 @@ function buchzuege(k,f){const r={};for(const[s,g]of aktiv())if(g===f){const i=s.
 function tafel(h){T.innerHTML=h}
 const sag=(t,art='')=>`<div class="sag ${art}">${t}</div>`;
 function knopf(l,namen){return gilt(l,new Promise(r=>{T.onclick=e=>{const b=e.target.closest('[data-w]');if(b&&(!namen||namen.includes(b.dataset.w))){T.onclick=null;r(b.dataset.w)}}}))}
-function notation(ms,n,start=0){$('#zug').innerHTML=ms.slice(0,n).map((m,i)=>`<span>${i%2===0?`${i/2+1}. `:''}${i===n-1?`<b>${m[1]}</b>`:m[1]}</span>`).join('')}
+function notation(ms,n,start=0){BL.aus();$('#zug').innerHTML=ms.slice(0,n).map((m,i)=>`<span>${i%2===0?`${i/2+1}. `:''}${i===n-1?`<b>${m[1]}</b>`:m[1]}</span>`).join('')}
 const planPfeile=(s,wer)=>s.h?[...(wer!=='b'?s.W.a.map(a=>[a,'w']):[]),...(wer!=='w'?s.S.a.map(a=>[a,'b']):[])]:s.arr.map(a=>[a.slice(1),a[0]]);
 const planFelder=(s,wer)=>s.h?[...new Set([...(wer!=='b'?s.W.f:[]),...(wer!=='w'?s.S.f:[])])]:s.f||[];
 function plaene(s){if(!s.h)return`<div class="plan"><h3 style="--p:#ffd23f">So geht es weiter</h3><ul>${s.x.map(x=>`<li>${x}</li>`).join('')}</ul></div>`;return[['W','w','#ffd23f'],['S','b','#ff7a59']].map(([k,f,c])=>`<div class="plan"><h3 style="--p:${c}">${FA[f]}: ${s[k].t}</h3><ul>${s[k].x.map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('')}
@@ -209,33 +209,35 @@ function gegenMaia(farbe){const l=neu(),f=farbe||(Math.random()<.5?'w':'b'),c=ne
 // g: Gegner Maia {elo, zaehlt: Partie wird gewertet, farbe: Wunschfarbe}, sonst Stockfish
 // Aus ueben.js: ab (so viele Halbzüge waren vorgegeben), innen, zurueck, nochmal, vorteil. uhr: [Sekunden, Zugabe]
 async function computer(l,c,f,ms,g){ernst=l;const wer=g?'Maia':'Der Computer',ab=g?.ab||0,U=g?.uhr?.[0]?{rest:g.uhr[0]*1000,plus:g.uhr[1]*1000}:null;let gibAuf=false,alt=null,offen=null,warnt='';
- const raus=()=>{ernst=0;B.frei=null;if(g?.innen)return;return g?.zurueck?g.zurueck():zeig()};
+ // Jede Anzeige der Partie holt das Brett aus einer früheren Stellung zurück
+ const zb=(...a)=>{B.zeig(...a);BL.jetzt()};BL.an(ms);
+ const raus=()=>{ernst=0;B.frei=null;BL.aus();if(g?.innen)return;return g?.zurueck?g.zurueck():zeig()};
  const kopf=()=>`<p class="m s">${g?`Gegen Maia · Elo ${g.elo}`:`Gegen den Computer · ${KRAFT[Math.min(2,ST.p.kraft)][0]}`}${ab?` · Übung ab Zug ${zugNr(ab)}`:''} · du spielst ${FA[f]}${g?.farbe===undefined?'':alt!=null?' · gewertet':g.zaehlt?` · zählt für deine Elo (${meineElo()})`:' · zählt nicht für deine Elo'}</p>${U?uhrKasten(U.rest):''}${g?.vorteil?vorteilText(g.vorteil):''}`;let hinweis='',vor=null;
  const nochmal=()=>g?.nochmal?g.nochmal():g&&g.farbe!==undefined?gegenMaia(g.farbe):partie(neu());
  const werten=e=>{if(!g?.zaehlt||alt!=null)return'';alt=meineElo();const n=ST.p.mn||0,me=neueElo(alt,g.elo,e,n),t=Date.now(),V=eloVerlauf();setz({me,mn:n+1,eh:eloMisch(V.length?V:[[t-1,alt,1]],[[t,me]])});g.zaehlt=false;const d=me-alt;g.d=d;return`<p>Deine Elo: <b>${me}</b> (${d>0?'+':d<0?'−':'±'}${Math.abs(d)})</p>`};
  const maiaZug=async fen=>{MAIA.horch=()=>{const p=$('#mlade');if(p&&l===lauf&&!MAIA.bereit&&!MAIA.tot)p.textContent=`Maia wird geladen: ${MAIA.p}\u00a0%`};const[u]=await Promise.all([MAIA.zug(fen,g.elo,g.farbe===undefined||ST.p.mg?g.elo:meineElo()),warte(500+Math.random()*700)]);return u&&{z:u}};
- const kn=()=>g?.zaehlt?gibAuf?'<p>Wirklich aufgeben? Die Partie zählt dann als verloren.</p><div class="r"><button class="k" data-w="doch">Weiterspielen</button><button class="k an" data-w="ja">Ja, aufgeben</button></div>':'<div class="r"><button class="k" data-w="auf">Aufgeben</button></div>':`<div class="r"><button class="k" data-w="tipp">Besten Zug zeigen</button><button class="k" data-w="zur">Zug zurück</button><button class="k" data-w="aus">${g?.innen?'Zurück zur Übung':'Partie beenden'}</button></div>`;
+ const kn=()=>g?.zaehlt?gibAuf?'<p>Wirklich aufgeben? Die Partie zählt dann als verloren.</p><div class="r"><button class="k" data-w="doch">Weiterspielen</button><button class="k an" data-w="ja">Ja, aufgeben</button></div>':'<div class="r"><button class="k" data-w="auf">Aufgeben</button></div>':`<div class="r"><button class="k" data-w="tipp">Besten Zug zeigen</button><button class="k" data-w="zur">Zug zurücknehmen</button><button class="k" data-w="aus">${g?.innen?'Zurück zur Übung':'Partie beenden'}</button></div>`;
  const schluss=async(t,e)=>{if(g?.vorteil)vorteilMerke(g.vorteil.k,e===1);const w=werten(e),p=g&&ms.length-ab>1?merke(g,f,ms,e,g.d??null):null;ernst=0;leise();tafel(`${kopf()}<h2>${t}</h2>${w}${hinweis}<div class="r">${g?.vorteil?.mehr?'<button class="k los" data-w="mehr">Nächste Stellung</button>':''}<button class="k ${g?.vorteil?.mehr?'':'los'}" data-w="neu">${ab?'Nochmal ab hier':'Neue Partie'}</button>${p&&!g.innen?'<button class="k an" data-w="ana">Partie analysieren</button><button class="k an" data-w="coach">KI-Coach</button>':''}<button class="k" data-w="aus">${g?.innen?'Zurück zur Übung':g?.zurueckText||'Beenden'}</button></div>`);const k=await knopf(l);return k==='neu'?nochmal():k==='mehr'?vorteilSpielen():k==='ana'||k==='coach'?analyse(p,k==='coach',ab):raus()};
- for(;;){if(c.game_over()){const matt=c.in_checkmate(),verl=c.turn()===f;B.zeig(c.fen(),ms.at(-1)[0]);return schluss(matt?verl?`Matt. ${wer} hat gewonnen.`:'Matt. Du hast gewonnen.':'Remis.',matt?verl?0:1:.5)}
+ for(;;){if(c.game_over()){const matt=c.in_checkmate(),verl=c.turn()===f;zb(c.fen(),ms.at(-1)[0]);return schluss(matt?verl?`Matt. ${wer} hat gewonnen.`:'Matt. Du hast gewonnen.':'Remis.',matt?verl?0:1:.5)}
   const fen=c.fen();
-  if(c.turn()!==f){tafel(`${kopf()}${hinweis}<p id="mlade">${wer} überlegt …</p>`);B.zeig(fen,ms.at(-1)?.[0]);const[,kraft,tiefe]=KRAFT[Math.min(2,ST.p.kraft)],r=await gilt(l,g?maiaZug(fen):SF.frag(fen,{kraft,tiefe,zeit:3000}));
+  if(c.turn()!==f){tafel(`${kopf()}${hinweis}<p id="mlade">${wer} überlegt …</p>`);zb(fen,ms.at(-1)?.[0]);const[,kraft,tiefe]=KRAFT[Math.min(2,ST.p.kraft)],r=await gilt(l,g?maiaZug(fen):SF.frag(fen,{kraft,tiefe,zeit:3000}));
    if(!r&&g){tafel(`${kopf()}${sag(`Maia ist gerade ausgefallen: ${esc(MAIA.grund)}`,'nein')}<p>Die Partie bleibt stehen. Hilft „Nochmal versuchen“ nicht, schließe den Tab ganz und öffne die Seite neu.</p><div class="r"><button class="k an" data-w="nochmal">Nochmal versuchen</button><button class="k" data-w="aus">Beenden</button></div>`);if(await knopf(l)==='aus')return raus();MAIA.nochmal();continue}
    if(!r){tafel(kopf()+sag('Der Computer lässt sich auf diesem Gerät nicht starten.','nein')+'<div class="r"><button class="k an" data-w="aus">Beenden</button></div>');await knopf(l);return raus()}
-   const m=zieh(c,r.z);ms.push([r.z,deSan(m.san),'',m.san]);B.zeig(c.fen(),r.z);notation(ms,ms.length);if(c.game_over())continue}
-  const jetzt=c.fen();if(B.c.fen()!==jetzt)B.zeig(jetzt,ms.at(-1)?.[0]);vor=g?.zaehlt?null:SF.frag(jetzt,{tiefe:12,zeit:2500});tafel(`${kopf()}${hinweis}<p>Dein Zug.</p>${kn()}`);
-  const uhr=U&&ms.length>1&&!offen?uhrLos(U.rest,()=>l===lauf):null;let u=offen||await gilt(l,Promise.race([B.zug(),knopf(l),...(uhr?[uhr.p]:[])]));offen=null;B.frei=null;
+   const m=zieh(c,r.z);ms.push([r.z,deSan(m.san),'',m.san]);zb(c.fen(),r.z);BL.neu();if(c.game_over())continue}
+  const jetzt=c.fen();if(B.c.fen()!==jetzt)zb(jetzt,ms.at(-1)?.[0]);vor=g?.zaehlt?null:SF.frag(jetzt,{tiefe:12,zeit:2500});tafel(`${kopf()}${hinweis}<p>Dein Zug.</p>${kn()}`);
+  const uhr=U&&ms.length>1&&!offen?uhrLos(U.rest,()=>l===lauf):null;let u=offen||await gilt(l,Promise.race([B.zug(),knopf(l),...(uhr?[uhr.p]:[])]));offen=null;B.frei=null;if(B.rueck)zb(jetzt,ms.at(-1)?.[0]);
   if(uhr){U.rest=uhr.halt();if(!U.rest)u='zeit';else if(/^[a-h][1-8]/.test(u))U.rest+=U.plus}
   if(u==='zeit'){T.onclick=null;return nurKoenig(c,anders(f))?schluss('Remis. Deine Zeit ist um, aber Maia hat nur noch den König.',.5):schluss('Deine Zeit ist um. Maia hat gewonnen.',0)}
   if(u==='auf'||u==='doch'){gibAuf=u==='auf';continue}gibAuf=false;hinweis='';
   if(u==='ja')return schluss('Aufgegeben. Maia hat gewonnen.',0);if(u==='aus'){if(g&&ms.length-ab>3)merke(g,f,ms,null,null);return raus()}if(u==='tipp'){const r=await gilt(l,vor);if(r){B.pfeil([[r.z,'g']]);hinweis=sag(`Gut wäre <b>${folge(jetzt,r.pv.slice(0,3))}</b>.`)}continue}
-  if(u==='zur'){for(let i=0;i<2&&ms.length>ab;i++){c.undo();ms.pop()}notation(ms,ms.length);B.zeig(c.fen(),ms.at(-1)?.[0]);continue}
+  if(u==='zur'){for(let i=0;i<2&&ms.length>ab;i++){c.undo();ms.pop()}BL.neu();zb(c.fen(),ms.at(-1)?.[0]);continue}
   // Warnung vor Patzern: nur ungewertet, sagt nicht, was falsch ist. Derselbe Zug noch einmal wird gespielt.
-  if(g&&!g.zaehlt&&ST.p.warn!==0&&warnt!==jetzt+u){const t=new Chess(jetzt);zieh(t,u);B.zeig(t.fen(),u);if(!t.game_over()){tafel(`${kopf()}<p>Maia überlegt …</p>`);const a=await gilt(l,vor),n=a&&a.z!==u&&await gilt(l,SF.frag(t.fen(),{tiefe:12,zeit:2500}));
-    if(n&&a.d>=7&&n.d>=7&&chance(a.v)-chance(-n.v)>=GUETE[0][0]){warnt=jetzt+u;B.zeig(jetzt,ms.at(-1)?.[0]);tafel(`${kopf()}${sag(`<b>Sicher? Schau noch einmal hin.</b> ${nr(jetzt,zieh(new Chess(jetzt),u).san)} sieht nach einem Patzer aus.`,'nein')}<div class="r"><button class="k an" data-w="anders">Anderen Zug suchen</button><button class="k" data-w="trotz">Trotzdem spielen</button></div>`);
+  if(g&&!g.zaehlt&&ST.p.warn!==0&&warnt!==jetzt+u){const t=new Chess(jetzt);zieh(t,u);zb(t.fen(),u);if(!t.game_over()){tafel(`${kopf()}<p>Maia überlegt …</p>`);const a=await gilt(l,vor),n=a&&a.z!==u&&await gilt(l,SF.frag(t.fen(),{tiefe:12,zeit:2500}));
+    if(n&&a.d>=7&&n.d>=7&&chance(a.v)-chance(-n.v)>=GUETE[0][0]){warnt=jetzt+u;zb(jetzt,ms.at(-1)?.[0]);tafel(`${kopf()}${sag(`<b>Sicher? Schau noch einmal hin.</b> ${nr(jetzt,zieh(new Chess(jetzt),u).san)} sieht nach einem Patzer aus.`,'nein')}<div class="r"><button class="k an" data-w="anders">Anderen Zug suchen</button><button class="k" data-w="trotz">Trotzdem spielen</button></div>`);
      const w=await gilt(l,Promise.race([B.zug(),knopf(l)]));B.frei=null;T.onclick=null;if(w==='anders')continue;if(w!=='trotz'){offen=w;continue}}}}
   spiel(u);if(g)continue; // gegen Maia keine Kommentare zu den Zügen, dafür gibt es danach die Analyse
   const a=await gilt(l,vor);if(a&&!c.game_over()){tafel(kopf()+'<p>Dein Zug wird geprüft …</p>');const n=await gilt(l,SF.frag(c.fen(),{tiefe:12,zeit:2500}));if(n&&a.d>=7&&n.d>=7&&a.v+n.v>=120&&a.z!==u)hinweis=sag(`<b>${ms.at(-1)[1]}</b> kostet ${bauern(a.v+n.v)}. Besser war ${folge(jetzt,a.pv.slice(0,3))}.`,'nein')}}
- function spiel(u){const m=zieh(c,u);ms.push([u,deSan(m.san),'',m.san]);B.zeig(c.fen(),u);notation(ms,ms.length)}}
+ function spiel(u){const m=zieh(c,u);ms.push([u,deSan(m.san),'',m.san]);zb(c.fen(),u);BL.neu()}}
 
 // ---------- Letzte Partien gegen Maia und ihre Analyse ----------
 // Analysebrett für ganze Partien: Knöpfe, Bewertung und Kurve (.fix) bleiben beim Scrollen oben stehen
@@ -318,7 +320,7 @@ function ansehen(s,f){const L=neu();spielfeld(true);nav('systeme');B.seite(f);le
 let taste=null;addEventListener('keydown',e=>{if(taste&&!e.target.closest?.('textarea,input,select')&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))taste(e.key==='ArrowRight'?1:-1)});
 
 // ---------- Bereiche ----------
-function spielfeld(an){$('#spiel').hidden=!an;LI.hidden=an;$('#zug').onclick=null;T.onclick=null;taste=null;CLAMP.weg()}
+function spielfeld(an){$('#spiel').hidden=!an;LI.hidden=an;$('#zug').onclick=null;T.onclick=null;taste=null;BL.aus();CLAMP.weg()}
 function nav(v){document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));$('#ort').textContent=[...document.querySelectorAll('nav a')].find(a=>a.hash==='#'+v)?.textContent||''}
 const menue=auf=>{$('#nav').classList.toggle('auf',auf);$('#menu').setAttribute('aria-expanded',auf)};
 $('#menu').onclick=()=>menue(!$('#nav').classList.contains('auf'));

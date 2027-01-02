@@ -12,7 +12,8 @@ function zieh(c,u){return c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[
 function nr(fen,san,immer=true){const f=fen.split(' ');return f[1]==='w'?`${f[5]}. ${deSan(san)}`:immer?`${f[5]}… ${deSan(san)}`:deSan(san)}
 function folge(fen,ucis){const c=new Chess(fen);return ucis.map((u,i)=>{const f=c.fen(),m=zieh(c,u);return m?nr(f,m.san,i===0):''}).join(' ')}
 
-const B={c:new Chess(),dreh:false,frei:null,sel:null,el:new Map(),
+// rueck: Es wird eine frühere Stellung gezeigt, ziehen geht dann nicht
+const B={c:new Chess(),dreh:false,rueck:false,frei:null,sel:null,el:new Map(),
  xy(q){let x=q.charCodeAt(0)-97,y=8-q[1];return B.dreh?[7-x,7-y]:[x,y]},
  feld(x,y){if(B.dreh){x=7-x;y=7-y}return String.fromCharCode(97+x)+(8-y)},
  bau(){let h='';for(let y=0;y<8;y++)for(let x=0;x<8;x++){const q=B.feld(x,y);h+=`<button data-q="${q}" class="${(x+y)%2?'d':''}">${x===0?`<i class=z>${q[1]}</i>`:''}${y===7?`<i class=l>${q[0]}</i>`:''}</button>`}$('#felder').innerHTML=h;B.fe={};document.querySelectorAll('#felder button').forEach(b=>B.fe[b.dataset.q]=b);B.el.forEach((e,q)=>B.leg(e,q))},
@@ -31,17 +32,17 @@ const B={c:new Chess(),dreh:false,frei:null,sel:null,el:new Map(),
  droh(a=[]){const m=q=>{const[x,y]=B.xy(q);return[x*10+5,y*10+5]};$('#droh').innerHTML=a.map(({ziel,weg,farbe},i)=>{const[x,y]=m(ziel),v=a.length>1?i?.7:-.7:0,L=weg.map(([p,q])=>{const[a1,b1]=m(p),[a2,b2]=m(q),l=Math.hypot(a2-a1,b2-b1)||1,s=-(b2-b1)/l*v,t=(a2-a1)/l*v;return`M${a1+s} ${b1+t}L${a2+s} ${b2+t}`}).join(''),E=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([p,q])=>`M${x+p*4.4} ${y+q*1.9}V${y+q*4.4}H${x+p*1.9}`).join('');return`<g fill="none"><path d="${L}" stroke="#fff" stroke-width="1.5" opacity=".75"/><path d="${L}" stroke="${farbe}" stroke-width=".9" stroke-dasharray="2 1.2"/><path d="${E}" stroke="#fff" stroke-width="1.9"/><path d="${E}" stroke="${farbe}" stroke-width="1.2"/></g>`}).join('')},
  // Wartet auf einen legalen Zug und gibt ihn als UCI zurück. Der Zug wird noch nicht ausgeführt.
  zug(){return new Promise(r=>B.frei=r)},
- versuch(a,b){const m=B.c.moves({square:a,verbose:true}).find(m=>m.to===b);if(!m||!B.frei)return false;const f=B.frei;B.frei=null;B.wahl(null);f(a+b+(m.promotion?'q':''));return true},
+ versuch(a,b){const m=B.c.moves({square:a,verbose:true}).find(m=>m.to===b);if(!m||!B.frei||B.rueck)return false;const f=B.frei;B.frei=null;B.wahl(null);f(a+b+(m.promotion?'q':''));return true},
  blitz(ok){$('#brett').className=ok?'ja':'nein';setTimeout(()=>$('#brett').className='',ok?450:900)}};
 {const br=$('#brett');let z=null;
  const auf=e=>{const r=br.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*8),y=Math.floor((e.clientY-r.top)/r.height*8);return x<0||y<0||x>7||y>7?null:B.feld(x,y)};
  const eigen=q=>{const p=q&&B.c.get(q);return p&&p.color===B.c.turn()};
- br.addEventListener('pointerdown',e=>{if(!B.frei||e.button)return;const q=auf(e);if(B.sel&&B.sel!==q&&B.versuch(B.sel,q)){z=0;return}if(eigen(q)){const war=B.sel===q;B.wahl(q);z={q,war,x:e.clientX,y:e.clientY,el:B.el.get(q)};br.setPointerCapture(e.pointerId)}else{B.wahl(null);z=0}});
+ br.addEventListener('pointerdown',e=>{if(!B.frei||B.rueck||e.button)return;const q=auf(e);if(B.sel&&B.sel!==q&&B.versuch(B.sel,q)){z=0;return}if(eigen(q)){const war=B.sel===q;B.wahl(q);z={q,war,x:e.clientX,y:e.clientY,el:B.el.get(q)};br.setPointerCapture(e.pointerId)}else{B.wahl(null);z=0}});
  br.addEventListener('pointermove',e=>{if(!z)return;if(!z.an&&Math.hypot(e.clientX-z.x,e.clientY-z.y)<6)return;z.an=1;const r=br.getBoundingClientRect();z.el.classList.add('zieh');z.el.style.left=(e.clientX-r.left)/r.width*100-6.25+'%';z.el.style.top=(e.clientY-r.top)/r.height*100-6.25+'%'});
  const ende=e=>{if(!z)return;const y=z;z=null;y.el.classList.remove('zieh');if(y.an){const q=e.type==='pointerup'?auf(e):null;if(q&&q!==y.q&&B.versuch(y.q,q))B.leg(y.el,q);else{B.leg(y.el,y.q);if(q!==y.q)B.wahl(null)}}else if(y.war)B.wahl(null)};
  br.addEventListener('pointerup',ende);br.addEventListener('pointercancel',ende);
  // Tastatur: Enter oder Leertaste auf einem Feld
- br.addEventListener('click',e=>{if(e.detail||!B.frei)return;const q=e.target.closest('button')?.dataset.q;if(!q)return;if(B.sel&&B.versuch(B.sel,q))return;B.wahl(eigen(q)?q:null)});
+ br.addEventListener('click',e=>{if(e.detail||!B.frei||B.rueck)return;const q=e.target.closest('button')?.dataset.q;if(!q)return;if(B.sel&&B.versuch(B.sel,q))return;B.wahl(eigen(q)?q:null)});
  br.addEventListener('keydown',e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key],q=document.activeElement?.dataset?.q;if(!d||!q)return;e.preventDefault();e.stopPropagation();const[x,y]=B.xy(q);B.fe[B.feld(Math.min(7,Math.max(0,x+d[0])),Math.min(7,Math.max(0,y+d[1])))].focus()})}
 B.seite('w');B.zeig(new Chess().fen());
 
